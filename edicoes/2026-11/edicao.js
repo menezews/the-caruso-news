@@ -61,7 +61,7 @@ Mais um exemplo de como criatividade, cuidado e trabalho em equipe fazem a difer
     },
     {
       slug: "reuniao-ima-neoenergia-jucaras-por-ai",
-      titulo: "Caruso conduz reunião estratégica com IMA e Neoenergia e destaca resultados expressivos do projeto Juçaras por Aí",
+      titulo: "CARUSO conduz reunião estratégica com IMA e Neoenergia e destaca resultados expressivos do projeto Juçaras por Aí",
       resumo: "Avanços das compensações ambientais e resultados de uma referência em conservação da Mata Atlântica em Santa Catarina.",
       topicos: [
         "47,5 ha para plantio de nativas e 410,5 ha para enriquecimento florestal",
@@ -76,9 +76,9 @@ Mais um exemplo de como criatividade, cuidado e trabalho em equipe fazem a difer
         { arquivo: "fotos/reuniao-ima-2.jpg", legenda: "Participantes da reunião.", ajuste: "inteira" }
       ],
       texto: `
-A Caruso participou de uma importante reunião técnica com o IMA e a Neoenergia para apresentação dos avanços das compensações ambientais e dos resultados alcançados pelo Projeto Juçaras por Aí, iniciativa que vem se consolidando como uma referência em conservação da Mata Atlântica, restauração ecológica e engajamento socioambiental em Santa Catarina.
+A CARUSO participou de uma importante reunião técnica com o IMA e a Neoenergia para apresentação dos avanços das compensações ambientais e dos resultados alcançados pelo Projeto Juçaras por Aí, iniciativa que vem se consolidando como uma referência em conservação da Mata Atlântica, restauração ecológica e engajamento socioambiental em Santa Catarina.
 
-Ao longo do encontro, a equipe da Caruso exerceu seu papel de articuladora e catalisadora entre órgão ambiental, empreendedor e parceiros do projeto, contribuindo para a construção de alinhamentos estratégicos e para o fortalecimento da confiança entre as instituições envolvidas. A reunião evidenciou a maturidade da governança do projeto e a capacidade de transformar obrigações ambientais em benefícios permanentes para o território.
+Ao longo do encontro, a equipe da CARUSO exerceu seu papel de articuladora e catalisadora entre órgão ambiental, empreendedor e parceiros do projeto, contribuindo para a construção de alinhamentos estratégicos e para o fortalecimento da confiança entre as instituições envolvidas. A reunião evidenciou a maturidade da governança do projeto e a capacidade de transformar obrigações ambientais em benefícios permanentes para o território.
 
 Um dos principais destaques apresentados foi o atendimento integral da compensação por intervenção em Mata Atlântica, com 137,94 hectares compensados e regularizados por meio de Servidão Florestal aprovada pelo IMA, representando a conclusão de uma das mais relevantes obrigações ambientais associadas ao empreendimento.
 
@@ -169,7 +169,7 @@ No Painel 2, Clarissa apresentou a palestra “Da viabilidade à evidência: boa
     },
     {
       slug: "transmissao-bahia-pre-leilao-licenciamento",
-      titulo: "Da etapa pré-leilão ao licenciamento ambiental: Caruso acompanha o desenvolvimento de empreendimento de transmissão na Bahia",
+      titulo: "Da etapa pré-leilão ao licenciamento ambiental: CARUSO acompanha o desenvolvimento de empreendimento de transmissão na Bahia",
       resumo: "Depois do estudo pré-leilão, a equipe agora elabora o estudo ambiental que vai subsidiar o licenciamento do Lote 01, conquistado pela Neoenergia.",
       topicos: [
         "Estudo socioambiental pré-leilão para apoiar o planejamento",
@@ -182,9 +182,9 @@ No Painel 2, Clarissa apresentou a palestra “Da viabilidade à evidência: boa
         { arquivo: "fotos/transmissao-bahia-1.jpg", legenda: "Imagem ilustrativa de linha de transmissão de energia.", credito: "Muharrem Alper / Pexels", foco: "50% 30%", mostrarCelular: "0% 50%" }
       ],
       texto: `
-A atuação da Caruso no setor de transmissão de energia ganhou mais um capítulo com a conquista, pela Neoenergia, do Lote 01 do Leilão de Transmissão ANEEL nº 04/2026, localizado no estado da Bahia.
+A atuação da CARUSO no setor de transmissão de energia ganhou mais um capítulo com a conquista, pela Neoenergia, do Lote 01 do Leilão de Transmissão ANEEL nº 04/2026, localizado no estado da Bahia.
 
-Nos meses que antecederam o leilão, a equipe da Caruso, sob a gerência do Rodrigo Campos e coordenação da Hannah Amaral, participou da elaboração de um estudo socioambiental pré-leilão, desenvolvido com o objetivo de subsidiar o planejamento do empreendedor. Esse tipo de estudo permite uma avaliação prévia das características ambientais e sociais das regiões de interesse, identificando possíveis interferências, restrições e aspectos que podem influenciar a implantação dos empreendimentos.
+Nos meses que antecederam o leilão, a equipe da CARUSO, sob a gerência do Rodrigo Campos e coordenação da Hannah Amaral, participou da elaboração de um estudo socioambiental pré-leilão, desenvolvido com o objetivo de subsidiar o planejamento do empreendedor. Esse tipo de estudo permite uma avaliação prévia das características ambientais e sociais das regiões de interesse, identificando possíveis interferências, restrições e aspectos que podem influenciar a implantação dos empreendimentos.
 
 Com a conquista do lote pela Neoenergia, os trabalhos avançaram para uma nova etapa. Atualmente, estamos envolvidos no desenvolvimento do Estudo de Médio Impacto Ambiental (EMI), agora sob gerência do João Topan, que subsidiará o processo de licenciamento ambiental do empreendimento junto ao Instituto do Meio Ambiente e Recursos Hídricos da Bahia (INEMA/BA).
 
