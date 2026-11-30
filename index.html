@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>The CARUSO News</title>
+  <meta name="description" content="Jornal mensal interno da CARUSO Inteligência Ambiental Estratégica.">
+  <meta name="theme-color" content="#061A38">
+  <meta property="og:title" content="The CARUSO News">
+  <meta property="og:description" content="Jornal mensal interno da CARUSO.">
+  <link rel="icon" type="image/png" href="assets/img/favicon.png">
+  <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/dm-serif-display.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <div class="palco">
+    <main class="jornal" id="jornal" aria-roledescription="jornal" aria-label="The CARUSO News">
+
+      <div class="jornal__paginas" id="paginas">
+        <div class="estado" id="estado">Carregando edição…</div>
+      </div>
+
+      <!-- Controles da apresentação -->
+      <div class="controles" id="controles">
+        <div class="controles__botoes">
+          <button class="controle controle--seta" id="btn-anterior" type="button" aria-label="Página anterior">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+          </button>
+          <button class="controle controle--play" id="btn-play" type="button" aria-label="Pausar">
+            <svg class="icone-pausa" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg>
+            <svg class="icone-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+            <svg class="icone-recomecar" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5"/></svg>
+          </button>
+          <button class="controle controle--seta" id="btn-proxima" type="button" aria-label="Próxima página">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </button>
+        </div>
+        <div class="controles__progresso" id="progresso" role="group" aria-label="Páginas da edição"></div>
+        <button class="controles__edicoes" id="btn-edicoes" type="button" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/></svg>
+          <span>Edições</span>
+        </button>
+      </div>
+
+      <p class="visualmente-oculto" id="anuncio" aria-live="polite"></p>
+    </main>
+  </div>
+
+  <!-- Fotos ampliadas -->
+  <dialog class="galeria" id="galeria" aria-labelledby="galeria-titulo">
+    <div class="galeria__topo">
+      <p class="galeria__titulo" id="galeria-titulo"></p>
+      <span class="galeria__contador" id="galeria-contador" aria-live="polite"></span>
+      <button class="galeria__fechar" id="galeria-fechar" type="button" aria-label="Fechar fotos ampliadas">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="galeria__palco">
+      <button class="galeria__seta galeria__seta--anterior" id="galeria-anterior" type="button" aria-label="Foto anterior">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+      </button>
+      <figure class="galeria__figura">
+        <img id="galeria-img" alt="">
+        <figcaption><span id="galeria-legenda"></span> <span class="galeria__credito" id="galeria-credito"></span></figcaption>
+      </figure>
+      <button class="galeria__seta galeria__seta--proxima" id="galeria-proxima" type="button" aria-label="Próxima foto">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
+    </div>
+    <div class="galeria__biblioteca" id="galeria-miniaturas" role="group" aria-label="Todas as fotos da matéria"></div>
+  </dialog>
+
+  <!-- Lista de edições -->
+  <dialog class="painel" id="painel" aria-labelledby="painel-titulo">
+    <div class="painel__topo">
+      <div>
+        <p class="painel__sobre">The CARUSO News</p>
+        <h2 id="painel-titulo">Todas as edições</h2>
+      </div>
+      <button class="painel__fechar" id="painel-fechar" type="button" aria-label="Fechar lista de edições">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <ol class="painel__lista" id="painel-lista"></ol>
+    <div class="painel__rodape" id="painel-rodape">
+      <img src="assets/img/logo-caruso-horizontal-branco.png" alt="CARUSO" width="854" height="120">
+      <ul id="painel-contatos"></ul>
+    </div>
+  </dialog>
+
+  <script src="config.js"></script>
+  <script src="edicoes/edicoes.js"></script>
+  <script src="assets/js/app.js"></script>
+</body>
+</html>

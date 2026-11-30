@@ -1,0 +1,1305 @@
+/*
+ * THE CARUSO NEWS — app.js
+ * Não é preciso editar este arquivo para publicar edições.
+ * O conteúdo fica em edicoes/ e as configurações em config.js.
+ */
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------ */
+  /* Configuração                                                        */
+  /* ------------------------------------------------------------------ */
+
+  var CONFIG = window.CARUSO_CONFIG || {};
+  var LISTA = (window.CARUSO_EDICOES || []).slice();
+  var CAPA_PADRAO = Object.assign({
+    rotulo: 'Comunicação interna',
+    subtitulo: '',
+    frase: 'Impacto positivo começa com informação.'
+  }, CONFIG.capa || {});
+  var TEMPO_CAPA = (Number(CONFIG.tempoCapa) || 8) * 1000;
+  var TEMPO_FOTO = (Number(CONFIG.tempoFoto) || 6) * 1000;
+  var PPM = Number(CONFIG.palavrasPorMinuto) || 180;
+  var TEMPO_MIN = (Number(CONFIG.tempoMinimo) || 12) * 1000;
+  var TEMPO_MAX = (Number(CONFIG.tempoMaximo) || 45) * 1000;
+  var MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+  var reduzido = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  var $ = function (id) { return document.getElementById(id); };
+  var jornal = $('jornal');
+  var paginasEl = $('paginas');
+  var progressoEl = $('progresso');
+  var btnAnterior = $('btn-anterior');
+  var btnProxima = $('btn-proxima');
+  var btnPlay = $('btn-play');
+  var painel = $('painel');
+
+  var edicoes = {};
+  var carregando = {};
+
+  // Estado da apresentação
+  var E = {
+    edicao: null,
+    paginas: [],
+    atual: 0,
+    decorrido: 0,       // ms na página atual
+    decorridoFoto: 0,   // ms na foto atual
+    tocando: true,      // botão play/pausa
+    fim: false,         // chegou ao fim da última página
+    lendo: false,       // matéria inteira aberta
+    painel: false       // lista de edições aberta
+  };
+
+  /* ------------------------------------------------------------------ */
+  /* Edições                                                             */
+  /* ------------------------------------------------------------------ */
+
+  window.CARUSO = {
+    registrarEdicao: function (dados) {
+      if (!dados || !dados.id) { console.error('[CARUSO News] registrarEdicao sem "id".'); return; }
+      edicoes[dados.id] = normalizar(dados);
+    }
+  };
+
+  function infoLista(id) {
+    for (var i = 0; i < LISTA.length; i++) if (LISTA[i].id === id) return LISTA[i];
+    return null;
+  }
+
+  function normalizar(d) {
+    var info = infoLista(d.id) || {};
+    var usados = {};
+    var materias = (d.materias || []).map(function (m, i) {
+      var slug = m.slug || slugify(m.titulo || 'materia-' + (i + 1));
+      while (usados[slug]) slug += '-' + (i + 1);
+      usados[slug] = true;
+      var fotos = (m.fotos || []).map(function (f) {
+        if (typeof f === 'string') f = { arquivo: f };
+        return { src: caminho(d.id, f.arquivo || f.src || ''), credito: f.credito || '', legenda: f.legenda || '', descricao: f.descricao || '', foco: f.foco || 'center', inteira: f.ajuste === 'inteira' };
+      }).filter(function (f) { return f.src; });
+      var ind = m.indicador && m.indicador.valor != null && String(m.indicador.valor) !== ''
+        ? { valor: String(m.indicador.valor), texto: m.indicador.texto || '' } : null;
+      return {
+        slug: slug,
+        titulo: m.titulo || 'Sem título',
+        resumo: m.resumo || '',
+        topicos: (m.topicos || []).filter(Boolean),
+        indicador: ind,
+        fotos: fotos,
+        autor: m.autor || '',
+        funcao: m.funcao || '',
+        projeto: m.projeto || '',
+        texto: m.texto || '',
+        video: m.video || '',
+        quadro: m.quadro || '',
+        abertura: !!m.aberturaQuadro,
+        tempo: Number(m.tempo) || 0
+      };
+    });
+    return {
+      id: d.id,
+      numero: d.numero != null ? d.numero : info.numero,
+      nome: d.nome || info.nome || d.id,
+      capa: Object.assign({}, CAPA_PADRAO, d.capa || {}),
+      materias: materias,
+      aniversariantes: normalizarAniversariantes(d),
+      numeros: normalizarNumeros(d),
+      dicas: normalizarDicas(d),
+      despedidas: normalizarDespedidas(d),
+      vendas: normalizarVendas(d)
+    };
+  }
+
+  function caminho(id, c) {
+    if (!c) return '';
+    if (/^(https?:)?\/\//.test(c) || c.charAt(0) === '/' || /^data:/.test(c)) return c;
+    return 'edicoes/' + id + '/' + c.replace(/^\.\//, '');
+  }
+
+  function carregarEdicao(id) {
+    if (edicoes[id]) return Promise.resolve(edicoes[id]);
+    if (carregando[id]) return carregando[id];
+    carregando[id] = new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = 'edicoes/' + encodeURIComponent(id) + '/edicao.js';
+      s.onload = function () {
+        if (edicoes[id]) resolve(edicoes[id]);
+        else { delete carregando[id]; reject(new Error('O arquivo edicoes/' + id + '/edicao.js tem um erro de digitação ou o "id" dentro dele não é "' + id + '".')); }
+      };
+      s.onerror = function () { delete carregando[id]; reject(new Error('Não encontramos o arquivo edicoes/' + id + '/edicao.js.')); };
+      document.head.appendChild(s);
+    });
+    return carregando[id];
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Utilidades                                                          */
+  /* ------------------------------------------------------------------ */
+
+  function slugify(t) {
+    return String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
+  }
+  function dois(n) { return String(n).padStart(2, '0'); }
+  function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+
+  function el(tag, attrs, filhos) {
+    var n = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (v == null || v === false) return;
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = v;
+      else if (k === 'html') n.innerHTML = v;
+      else n.setAttribute(k, v === true ? '' : v);
+    });
+    (filhos || []).forEach(function (f) { if (f) n.appendChild(typeof f === 'string' ? document.createTextNode(f) : f); });
+    return n;
+  }
+
+  function botaoVideo(url, classe, estilo) {
+    var a = el('a', {
+      class: 'ver-video' + (classe ? ' ' + classe : ''), href: url, target: '_blank', rel: 'noopener',
+      html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg> Assistir vídeo'
+    });
+    if (estilo) a.setAttribute('style', estilo);
+    a.setAttribute('aria-label', 'Assistir vídeo (abre em outra aba)');
+    return a;
+  }
+
+  // Marca dos quadros (seções fixas, como o Café Social)
+  var ICONE_XICARA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h12v4.5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16 11h1.4a2.6 2.6 0 0 1 0 5.2H16"/><path d="M8.2 3.6c-.7.9-.7 1.9 0 2.8M12.2 3.6c-.7.9-.7 1.9 0 2.8"/></svg>';
+  function marcaQuadro(nome, classe, estilo) {
+    var e = el('p', { class: 'quadro-marca' + (classe ? ' ' + classe : ''), html: ICONE_XICARA });
+    e.appendChild(el('span', { text: nome }));
+    if (estilo) e.setAttribute('style', estilo);
+    return e;
+  }
+
+  function seta(dir) {
+    var d = dir === 'esq' ? 'M19 12H5M11 6l-6 6 6 6' : 'M5 12h14M13 6l6 6-6 6';
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>';
+  }
+
+  function inline(t) {
+    return esc(t)
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*])\*(?!\s)(.+?)\*/g, '$1<em>$2</em>')
+      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (_, txt, url) {
+        return '<a href="' + url + '"' + (/^https?:/.test(url) ? ' target="_blank" rel="noopener"' : '') + '>' + txt + '</a>';
+      });
+  }
+
+  // Texto simples → HTML: parágrafos, ## intertítulos, > citações, - listas
+  function textoParaHtml(texto) {
+    var out = [], par = [], lista = [], cit = [];
+    function fechar() {
+      if (par.length) { out.push('<p>' + inline(par.join(' ')) + '</p>'); par = []; }
+      if (lista.length) { out.push('<ul>' + lista.map(function (l) { return '<li>' + inline(l) + '</li>'; }).join('') + '</ul>'); lista = []; }
+      if (cit.length) { out.push('<blockquote><p>' + inline(cit.join(' ')) + '</p></blockquote>'); cit = []; }
+    }
+    String(texto).replace(/\r/g, '').split('\n').forEach(function (bruta) {
+      var l = bruta.trim();
+      if (!l) { fechar(); return; }
+      if (/^#{2,3}\s+/.test(l)) { fechar(); out.push('<h3>' + inline(l.replace(/^#{2,3}\s+/, '')) + '</h3>'); return; }
+      if (/^[-•]\s+/.test(l)) { if (par.length || cit.length) fechar(); lista.push(l.replace(/^[-•]\s+/, '')); return; }
+      if (/^>\s?/.test(l)) { if (par.length || lista.length) fechar(); cit.push(l.replace(/^>\s?/, '')); return; }
+      if (lista.length || cit.length) fechar();
+      par.push(l);
+    });
+    fechar();
+    return out.join('\n');
+  }
+
+  function contarPalavras(t) { return String(t).split(/\s+/).filter(Boolean).length; }
+
+  function duracaoMateria(m) {
+    if (m.tempo) return m.tempo * 1000;
+    var visivel = [m.titulo, m.resumo].concat(m.topicos);
+    if (m.indicador) visivel.push(m.indicador.valor, m.indicador.texto);
+    var ms = 5000 + contarPalavras(visivel.join(' ')) / PPM * 60000;
+    return Math.max(TEMPO_MIN, Math.min(TEMPO_MAX, ms));
+  }
+
+  function sigla(ed) {
+    var m = /^(\d{4})-(\d{2})/.exec(ed.id);
+    return m ? MESES[Number(m[2]) - 1] + ' ' + m[1] : ed.nome;
+  }
+
+  function atraso(ms) { return '--d:' + ms + 'ms'; }
+
+  /* ------------------------------------------------------------------ */
+  /* Montagem das páginas                                                */
+  /* ------------------------------------------------------------------ */
+
+  function paginador(n, total) {
+    return el('div', { class: 'paginador anim-fade', style: atraso(700), 'aria-hidden': 'true' }, [
+      el('span', { text: dois(n) }), el('i'), el('span', { text: dois(total) })
+    ]);
+  }
+
+  // Contorno da marca CARUSO (montanha) usado como linhas na capa
+  var MONTE_CARUSO = '<svg class="capa__monte" viewBox="80 85 780 306" preserveAspectRatio="xMidYMax meet" aria-hidden="true">' +
+    '<path d="M397.897 298.901 L450.311 279.702 L401.992 192.089 C389.019 207.507 368.268 229.889 340.784 252.244 C318.451 270.408 289.335 288.591 265.941 303.201 C247.378 314.79 231.348 324.801 224.326 331.258 C195.573 357.723 133.81 379.948 109.455 388.022 C113.888 387.244 195.717 372.766 243.142 355.441 L264.071 347.798 C300.087 334.636 352.881 315.348 397.897 298.901" pathLength="1" style="--k:0"/>' +
+    '<polygon points="512.392,260.081 455.019,281.449 489.117,343.284 579.481,331.555" pathLength="1" style="--k:1"/>' +
+    '<path d="M451.913 282.605 L444.146 285.499 C394.92 303.478 314.4 332.893 265.195 350.88 L244.266 358.521 C209.008 371.402 154.946 382.699 127.351 388.034 L151.072 388.034 C153.58 387.713 200.074 381.769 247.467 374.645 L485.628 343.737 Z" pathLength="1" style="--k:2"/>' +
+    '<path d="M338.715 249.7 C366.585 227.029 387.48 204.337 400.296 189.011 L384.298 160.016 L311.597 91.427 C302.723 100.523 243.627 162.993 230.408 225.715 C224.777 252.43 207.411 273.216 194.732 288.394 C188.992 295.263 184.034 301.197 181.445 306.087 C160.91 344.829 104.961 377.995 86.765 388.03 L98.681 388.03 C103.719 386.481 188.04 360.195 222.107 328.845 C229.351 322.181 245.501 312.095 264.201 300.419 C287.519 285.857 316.539 267.735 338.715 249.7" pathLength="1" style="--k:3"/>' +
+    '<path d="M486.381 232.378 C455.37 198.249 422.793 178.239 416.042 174.273 C414.375 176.577 410.363 181.988 404.248 189.386 L453.415 278.547 L509.96 257.491 Z" pathLength="1" style="--k:4"/>' +
+    '<path d="M629.476 301.69 C590.296 272.621 538.047 254.669 532.187 252.708 L515.723 258.842 L583.493 331.035 L655.919 321.636 Z" pathLength="1" style="--k:5"/>' +
+    '<path d="M765.862 347.872 C722.33 329.416 682.095 322.538 678.704 321.98 L664.308 323.852 L749.413 388.032 L855.225 388.032 C843.926 382.456 818.019 369.98 784.381 355.719 Z" pathLength="1" style="--k:6"/>' +
+    '<path d="M659.66 324.453 L586.255 333.982 L636.994 388.034 L655.578 388.034 C697.232 388.034 731.618 388.027 743.956 388.025 Z" pathLength="1" style="--k:7"/>' +
+    '<polygon points="582.248,334.502 490.824,346.368 513.801,388.031 632.499,388.031" pathLength="1" style="--k:8"/>' +
+    '<path d="M487.327 346.821 L247.925 377.89 C221.168 381.913 194.693 385.561 176.252 388.032 L510.059 388.032 Z" pathLength="1" style="--k:9"/>' +
+    '</svg>';
+
+  function criarCapa(ed, total) {
+    var c = ed.capa;
+    var comecar = el('button', { class: 'capa__comecar', type: 'button', html: 'Começar ' + seta('dir') });
+    comecar.addEventListener('click', function () { ir(1, { manual: true }); });
+
+    var sec = el('section', { class: 'pagina pagina--capa', 'aria-roledescription': 'página', 'aria-label': 'Capa, página 1 de ' + total }, [
+      el('div', { class: 'capa__grade anim-fade', style: atraso(0) }),
+      el('div', { class: 'capa__linhas', html: MONTE_CARUSO }),
+      el('div', { class: 'capa__conteudo' }, [
+        c.rotulo ? el('p', { class: 'rotulo capa__rotulo anim', style: atraso(200), text: c.rotulo }) : null,
+        el('h1', { class: 'capa__titulo', 'aria-label': 'The CARUSO News' }, [
+          el('span', { class: 'linha', 'aria-hidden': 'true' }, [el('span', { style: atraso(320), text: 'The' })]),
+          el('span', { class: 'linha', 'aria-hidden': 'true' }, [el('span', { style: atraso(450), text: 'CARUSO' })]),
+          el('span', { class: 'linha linha--recuo', 'aria-hidden': 'true' }, [el('span', { style: atraso(580), text: 'News' })])
+        ]),
+        el('div', { class: 'capa__edicao anim', style: atraso(900) }, [
+          el('div', { class: 'capa__edicao-bloco' }, [
+            el('p', { class: 'capa__edicao-rotulo', text: ed.numero != null ? 'Edição ' + dois(ed.numero) : 'Edição' }),
+            el('p', { class: 'capa__edicao-nome', text: ed.nome })
+          ]),
+          c.subtitulo ? el('span', { class: 'capa__divisor' }) : null,
+          c.subtitulo ? el('p', { class: 'capa__subtitulo', text: c.subtitulo }) : null
+        ]),
+        el('div', { class: 'capa__base anim', style: atraso(1150) }, [
+          el('p', { class: 'capa__frase', text: c.frase || '' }),
+          total > 1 ? comecar : null
+        ])
+      ]),
+      paginador(1, total)
+    ]);
+    return { tipo: 'capa', el: sec, duracao: TEMPO_CAPA, titulo: 'Capa' };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Página de aniversariantes                                           */
+  /* ------------------------------------------------------------------ */
+
+  function normalizarAniversariantes(d) {
+    var a = d.aniversariantes;
+    if (!a || !(a.pessoas || []).length) return null;
+    return {
+      titulo: a.titulo || 'Aniversariantes do mês',
+      texto: a.texto || '',
+      pessoas: a.pessoas.map(function (x) {
+        return { nome: x.nome || '', data: x.data || '', foto: x.foto ? caminho(d.id, x.foto) : '' };
+      })
+    };
+  }
+
+  function normalizarDespedidas(d) {
+    var a = d.despedidas;
+    if (!a || !(a.pessoas || []).length) return null;
+    return {
+      titulo: a.titulo || 'Despedidas',
+      texto: a.texto || '',
+      pessoas: a.pessoas.map(function (x) {
+        return { nome: x.nome || '', foto: x.foto ? caminho(d.id, x.foto) : '' };
+      })
+    };
+  }
+
+  function normalizarVendas(d) {
+    var v = d.vendas;
+    if (!v || !(v.itens || []).length) return null;
+    return {
+      titulo: v.titulo || 'Vendas do mês',
+      texto: v.texto || '',
+      itens: v.itens.map(function (x) { return { cliente: x.cliente || '', descricao: x.descricao || '' }; })
+    };
+  }
+
+  function criarVendas(ed, v, n, total) {
+    var lista = el('ol', { class: 'vendas__lista' }, v.itens.map(function (x, k) {
+      return el('li', { class: 'venda anim', style: atraso(520 + k * 160) }, [
+        el('p', { class: 'venda__cliente' }, [
+          el('span', { text: x.cliente }),
+          el('span', { class: 'venda__x', 'aria-label': 'e', text: '×' }),
+          el('span', { text: 'CARUSO' })
+        ]),
+        el('p', { class: 'venda__descricao', text: x.descricao })
+      ]);
+    }));
+    var sec = el('section', {
+      class: 'pagina pagina--numeros pagina--vendas',
+      'aria-roledescription': 'página',
+      'aria-label': 'Página ' + n + ' de ' + total + ': ' + v.titulo
+    }, [
+      el('div', { class: 'aniv__conteudo' }, [
+        el('header', { class: 'cabeca anim-fade', style: atraso(80) }, [
+          el('img', { class: 'cabeca__logo', src: 'assets/img/logo-caruso-horizontal-branco.png', alt: 'CARUSO', width: 854, height: 120 }),
+          el('p', { class: 'cabeca__jornal', text: 'The CARUSO News · ' + sigla(ed) })
+        ]),
+        el('div', { class: 'aniv__corpo' }, [
+          el('div', { class: 'aniv__topo' }, [
+            el('h2', { class: 'aniv__titulo anim', style: atraso(260), text: v.titulo }),
+            v.texto ? el('p', { class: 'aniv__texto anim', style: atraso(380), text: v.texto }) : null
+          ]),
+          lista
+        ])
+      ]),
+      paginador(n, total)
+    ]);
+    var palavras = contarPalavras(v.itens.map(function (x) { return x.cliente + ' ' + x.descricao; }).join(' '));
+    return { tipo: 'vendas', slug: 'vendas-do-mes', el: sec, duracao: Math.max(TEMPO_MIN, Math.min(TEMPO_MAX, 5000 + palavras / PPM * 60000)), titulo: v.titulo };
+  }
+
+  function criarDespedidas(ed, a, n, total) {
+    var lista = el('ul', { class: 'aniv__lista desp__lista' }, a.pessoas.map(function (x, k) {
+      return el('li', { class: 'aniv__pessoa anim', style: atraso(520 + k * 90) }, [
+        el('div', { class: 'aniv__foto' + (x.foto ? '' : ' aniv__foto--vazia') }, [
+          x.foto ? el('img', { src: x.foto, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' })
+                 : el('span', { 'aria-hidden': 'true', text: iniciais(x.nome) })
+        ]),
+        el('p', { class: 'aniv__nome', text: x.nome })
+      ]);
+    }));
+    var sec = el('section', {
+      class: 'pagina pagina--numeros pagina--desp',
+      'aria-roledescription': 'página',
+      'aria-label': 'Página ' + n + ' de ' + total + ': ' + a.titulo
+    }, [
+      el('div', { class: 'aniv__conteudo' }, [
+        el('header', { class: 'cabeca anim-fade', style: atraso(80) }, [
+          el('img', { class: 'cabeca__logo', src: 'assets/img/logo-caruso-horizontal-branco.png', alt: 'CARUSO', width: 854, height: 120 }),
+          el('p', { class: 'cabeca__jornal', text: 'The CARUSO News · ' + sigla(ed) })
+        ]),
+        el('div', { class: 'aniv__corpo' }, [
+          el('div', { class: 'aniv__topo' }, [
+            el('h2', { class: 'aniv__titulo anim', style: atraso(260), text: a.titulo }),
+            a.texto ? el('p', { class: 'aniv__texto anim', style: atraso(380), text: a.texto }) : null
+          ]),
+          lista
+        ])
+      ]),
+      paginador(n, total)
+    ]);
+    return { tipo: 'despedidas', slug: 'despedidas', el: sec, duracao: Math.max(TEMPO_MIN, 8000 + a.pessoas.length * 1200), titulo: a.titulo };
+  }
+
+  function iniciais(nome) {
+    var partes = nome.trim().split(/\s+/);
+    return ((partes[0] || '')[0] || '') + (partes.length > 1 ? partes[partes.length - 1][0] : '');
+  }
+
+  function criarAniversariantes(ed, a, n, total) {
+    var lista = el('ul', { class: 'aniv__lista', style: '--qtd:' + a.pessoas.length }, a.pessoas.map(function (x, k) {
+      return el('li', { class: 'aniv__pessoa anim', style: atraso(520 + k * 110) }, [
+        el('div', { class: 'aniv__foto' + (x.foto ? '' : ' aniv__foto--vazia') }, [
+          x.foto ? el('img', { src: x.foto, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' })
+                 : el('span', { 'aria-hidden': 'true', text: iniciais(x.nome) })
+        ]),
+        el('p', { class: 'aniv__nome', text: x.nome }),
+        el('p', { class: 'aniv__data', text: x.data })
+      ]);
+    }));
+    var sec = el('section', {
+      class: 'pagina pagina--aniv',
+      'aria-roledescription': 'página',
+      'aria-label': 'Página ' + n + ' de ' + total + ': ' + a.titulo
+    }, [
+      el('div', { class: 'aniv__conteudo' }, [
+        el('header', { class: 'cabeca anim-fade', style: atraso(80) }, [
+          el('img', { class: 'cabeca__logo', src: 'assets/img/logo-caruso-horizontal.png', alt: 'CARUSO', width: 854, height: 120 }),
+          el('p', { class: 'cabeca__jornal', text: 'The CARUSO News · ' + sigla(ed) })
+        ]),
+        el('div', { class: 'aniv__corpo' }, [
+          el('div', { class: 'aniv__topo' }, [
+            el('h2', { class: 'aniv__titulo anim', style: atraso(260), text: a.titulo }),
+            a.texto ? el('p', { class: 'aniv__texto anim', style: atraso(380), text: a.texto }) : null
+          ]),
+          lista
+        ])
+      ]),
+      paginador(n, total)
+    ]);
+    return { tipo: 'aniversariantes', slug: 'aniversariantes', el: sec, duracao: Math.max(TEMPO_MIN, 6000 + a.pessoas.length * 1800), titulo: a.titulo };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Página "Nossos números"                                             */
+  /* ------------------------------------------------------------------ */
+
+  function normalizarNumeros(d) {
+    var n = d.numeros;
+    if (!n || (!n.destaque && !(n.itens || []).length)) return null;
+    var item = function (x) { return { valor: String(x.valor), texto: x.texto || '' }; };
+    return {
+      titulo: n.titulo || 'Nossos números',
+      destaque: n.destaque ? Object.assign(item(n.destaque), { partes: (n.destaque.partes || []).map(item) }) : null,
+      itens: (n.itens || []).map(item)
+    };
+  }
+
+  function paraNumero(v) { return Number(String(v).replace(/\./g, '').replace(',', '.').replace(/[^\d.]/g, '')) || 0; }
+
+  function criarNumeros(ed, nm, n, total) {
+    var contadores = [];
+    function valor(v, classe, espera) {
+      var e = el('p', { class: classe, text: v });
+      contadores.push({ el: e, valor: v, espera: espera });
+      return e;
+    }
+    var blocos = [];
+    var d = nm.destaque;
+    if (d) {
+      var soma = d.partes.reduce(function (a, x) { return a + paraNumero(x.valor); }, 0) || 1;
+      blocos.push(el('div', { class: 'num__destaque anim', style: atraso(420) }, [
+        valor(d.valor, 'num__valor num__valor--grande', 700),
+        el('p', { class: 'num__texto', text: d.texto }),
+        d.partes.length ? el('div', { class: 'num__barra', 'aria-hidden': 'true' }, d.partes.map(function (x, k) {
+          return el('span', { class: 'num__fatia num__fatia--' + (k % 3), style: 'flex-grow:' + paraNumero(x.valor) / soma + ';' + atraso(1100 + k * 150) });
+        })) : null,
+        d.partes.length ? el('ul', { class: 'num__partes' }, d.partes.map(function (x, k) {
+          return el('li', { class: 'num__parte' }, [
+            el('span', { class: 'num__ponto num__ponto--' + (k % 3), 'aria-hidden': 'true' }),
+            valor(x.valor, 'num__valor num__valor--medio', 1000 + k * 150),
+            el('p', { class: 'num__texto', text: x.texto })
+          ]);
+        })) : null
+      ]));
+    }
+    if (nm.itens.length) {
+      blocos.push(el('ul', { class: 'num__itens' }, nm.itens.map(function (x, k) {
+        return el('li', { class: 'num__item anim', style: atraso(640 + k * 140) }, [
+          valor(x.valor, 'num__valor num__valor--grande', 900 + k * 150),
+          el('p', { class: 'num__texto', text: x.texto })
+        ]);
+      })));
+    }
+    var sec = el('section', {
+      class: 'pagina pagina--numeros',
+      'aria-roledescription': 'página',
+      'aria-label': 'Página ' + n + ' de ' + total + ': ' + nm.titulo
+    }, [
+      el('div', { class: 'num__conteudo' }, [
+        el('header', { class: 'cabeca anim-fade', style: atraso(80) }, [
+          el('img', { class: 'cabeca__logo', src: 'assets/img/logo-caruso-horizontal-branco.png', alt: 'CARUSO', width: 854, height: 120 }),
+          el('p', { class: 'cabeca__jornal', text: 'The CARUSO News · ' + sigla(ed) })
+        ]),
+        el('h2', { class: 'num__titulo anim', style: atraso(260), text: nm.titulo }),
+        el('div', { class: 'num__corpo' + (blocos.length > 1 ? '' : ' num__corpo--unico') }, blocos)
+      ]),
+      paginador(n, total)
+    ]);
+    var p = { tipo: 'numeros', slug: 'nossos-numeros', el: sec, duracao: Math.max(TEMPO_MIN, 14000), titulo: nm.titulo };
+    p.contar = function () {
+      p.contagem = {};
+      var token = p.contagem;
+      contadores.forEach(function (c) { contarValor(c.el, c.valor, c.espera, token, function () { return p.contagem; }); });
+    };
+    return p;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Página de dicas culturais                                           */
+  /* ------------------------------------------------------------------ */
+
+  function normalizarDicas(d) {
+    var c = d.dicas;
+    if (!c || !(c.itens || []).length) return null;
+    return {
+      titulo: c.titulo || 'Dicas culturais',
+      autor: c.autor || '', funcao: c.funcao || '',
+      introducao: c.introducao || '', fechamento: c.fechamento || '',
+      itens: c.itens.map(function (x) {
+        return { tipo: x.tipo || '', titulo: x.titulo || '', meta: x.meta || '', texto: x.texto || '', capa: x.capa ? caminho(d.id, x.capa) : '' };
+      })
+    };
+  }
+
+  var dicaDialog = null, dicaAtual = null;
+  function abrirDica(c, k) {
+    if (!dicaDialog) {
+      dicaDialog = el('dialog', { class: 'dica-painel', 'aria-labelledby': 'dica-titulo' });
+      document.body.appendChild(dicaDialog);
+      dicaDialog.addEventListener('close', function () {
+        E.dica = false; ultimoT = null; atualizarControles();
+        var b = dicaAtual && paginaAtual() && paginaAtual().el.querySelectorAll('.dica')[dicaAtual.k];
+        if (b) b.focus({ preventScroll: true });
+      });
+      dicaDialog.addEventListener('click', function (e) { if (e.target === dicaDialog) dicaDialog.close(); });
+      dicaDialog.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowRight' && dicaAtual) { e.preventDefault(); mostrarDica(dicaAtual.c, dicaAtual.k + 1); }
+        if (e.key === 'ArrowLeft' && dicaAtual) { e.preventDefault(); mostrarDica(dicaAtual.c, dicaAtual.k - 1); }
+      });
+    }
+    mostrarDica(c, k);
+    E.dica = true;
+    if (typeof dicaDialog.showModal === 'function') dicaDialog.showModal(); else dicaDialog.setAttribute('open', '');
+    atualizarControles();
+  }
+  function mostrarDica(c, k) {
+    var n = c.itens.length;
+    k = (k + n) % n;
+    dicaAtual = { c: c, k: k };
+    var x = c.itens[k];
+    var fechar = el('button', { class: 'dica-painel__fechar', type: 'button', 'aria-label': 'Fechar', html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' });
+    fechar.addEventListener('click', function () { dicaDialog.close(); });
+    var nav = null;
+    if (n > 1) {
+      var prox = c.itens[(k + 1) % n];
+      var bProx = el('button', { class: 'dica-painel__proxima', type: 'button' }, [el('small', { text: 'Próxima dica' }), el('span', { text: prox.tipo + ': ' + prox.titulo })]);
+      bProx.insertAdjacentHTML('beforeend', seta('dir'));
+      bProx.addEventListener('click', function () { mostrarDica(c, k + 1); });
+      nav = el('div', { class: 'dica-painel__nav' }, [bProx]);
+    }
+    dicaDialog.innerHTML = '';
+    dicaDialog.appendChild(el('div', { class: 'dica-painel__caixa' }, [
+      fechar,
+      x.capa ? el('div', { class: 'dica-painel__capa' }, [el('img', { src: x.capa, alt: 'Capa de ' + x.titulo })]) : null,
+      el('div', { class: 'dica-painel__texto' }, [
+        el('p', { class: 'dica__tipo', text: x.tipo }),
+        el('h2', { class: 'dica-painel__titulo', id: 'dica-titulo', text: x.titulo }),
+        x.meta ? el('p', { class: 'dica__meta', text: x.meta }) : null,
+        el('div', { class: 'corpo', html: textoParaHtml(x.texto) }),
+        k === n - 1 && c.fechamento ? el('p', { class: 'dica-painel__fecho', text: c.fechamento }) : null,
+        nav
+      ])
+    ]));
+    var t = dicaDialog.querySelector('.dica-painel__texto'); if (t) t.scrollTop = 0;
+  }
+
+  function criarDicas(ed, c, n, total) {
+    var lista = el('ul', { class: 'dicas__lista' }, c.itens.map(function (x, k) {
+      var b = el('button', { class: 'dica', type: 'button', 'aria-label': x.tipo + ': ' + x.titulo + '. Ver indicação' }, [
+        el('span', { class: 'dica__capa' }, [x.capa ? el('img', { src: x.capa, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }) : null]),
+        el('span', { class: 'dica__info' }, [
+          el('span', { class: 'dica__tipo', text: x.tipo }),
+          el('span', { class: 'dica__titulo', text: x.titulo }),
+          x.meta ? el('span', { class: 'dica__meta', text: x.meta }) : null,
+          el('span', { class: 'dica__mais', html: 'Saiba mais ' + seta('dir') })
+        ])
+      ]);
+      b.addEventListener('click', function () { abrirDica(c, k); });
+      return el('li', { class: 'anim', style: atraso(560 + k * 140) }, [b]);
+    }));
+    var sec = el('section', {
+      class: 'pagina pagina--dicas',
+      'aria-roledescription': 'página',
+      'aria-label': 'Página ' + n + ' de ' + total + ': ' + c.titulo
+    }, [
+      el('div', { class: 'dicas__conteudo' }, [
+        el('header', { class: 'cabeca anim-fade', style: atraso(80) }, [
+          el('img', { class: 'cabeca__logo', src: 'assets/img/logo-caruso-horizontal.png', alt: 'CARUSO', width: 854, height: 120 }),
+          el('p', { class: 'cabeca__jornal', text: 'The CARUSO News · ' + sigla(ed) })
+        ]),
+        el('div', { class: 'dicas__corpo' }, [
+          el('div', { class: 'dicas__topo' }, [
+            el('h2', { class: 'dicas__titulo anim', style: atraso(260), text: c.titulo }),
+            c.autor ? el('p', { class: 'materia__autor dicas__autor anim', style: atraso(360) }, [
+              'Neste mês por ', el('strong', { text: c.autor }), c.funcao ? el('span', { text: ', ' + c.funcao }) : null
+            ]) : null,
+            c.introducao ? el('p', { class: 'dicas__intro anim', style: atraso(440), text: c.introducao }) : null,
+            c.fechamento ? el('p', { class: 'dicas__fecho anim', style: atraso(1000), text: c.fechamento }) : null
+          ]),
+          lista
+        ])
+      ]),
+      paginador(n, total)
+    ]);
+    var palavras = contarPalavras([c.titulo, c.introducao].concat(c.itens.map(function (x) { return x.tipo + ' ' + x.titulo + ' ' + x.meta; })).join(' '));
+    return { tipo: 'dicas', slug: 'dicas-culturais', el: sec, duracao: Math.max(TEMPO_MIN, Math.min(TEMPO_MAX, 6000 + palavras / PPM * 60000)), titulo: c.titulo };
+  }
+
+  function criarMateria(ed, m, i, total) {
+    var n = i + 2; // número da página (a capa é a 1)
+    var p = { tipo: 'materia', m: m, indice: i, duracao: duracaoMateria(m), titulo: m.titulo, fotoAtual: 0, slides: [] };
+
+    // Foto(s)
+    var palco = el('div', { class: 'foto__palco' });
+    m.fotos.forEach(function (f, k) {
+      var img = el('img', {
+        src: f.src, alt: '', decoding: 'async', draggable: 'false',
+        loading: k === 0 && n <= 3 ? 'eager' : 'lazy',
+        style: 'object-position:' + f.foco
+      });
+      var filhos = [img];
+      if (f.inteira) {
+        img.className = 'foto__principal';
+        filhos.unshift(el('img', { class: 'foto__fundo', src: f.src, alt: '', decoding: 'async', loading: img.getAttribute('loading'), 'aria-hidden': 'true' }));
+      }
+      var fig = el('figure', { class: 'foto__slide' + (f.inteira ? ' foto__slide--inteira' : '') + (k === 0 ? ' is-ativa' : '') }, filhos);
+      p.slides.push(fig);
+      palco.appendChild(fig);
+    });
+    p.credito = el('span', { class: 'foto__credito-texto' });
+    p.legenda = el('p', { class: 'foto__legenda' });
+    var credito = el('p', { class: 'foto__credito anim-fade', style: atraso(900) }, [p.credito]);
+    var foto = el('div', {
+      class: 'materia__foto' + (m.fotos.length ? '' : ' materia__foto--vazia'),
+      style: '--foto-dur:' + (TEMPO_FOTO + 1600) + 'ms',
+      role: m.fotos.length ? 'img' : null,
+      'aria-label': m.fotos.length ? (m.fotos[0].legenda || 'Fotos da matéria') : null
+    }, [
+      palco,
+      credito,
+      p.legenda,
+      m.fotos.length ? botaoAmpliar() : null,
+      el('p', { class: 'foto__numero anim', style: atraso(550), 'aria-hidden': 'true', text: dois(i + 1) })
+    ]);
+    atualizarCredito(p, 0, true);
+
+    // Resumo da página
+    var topicos = m.topicos.length ? el('ol', { class: 'topicos' }, m.topicos.map(function (t, k) {
+      return el('li', { class: 'anim', style: atraso(720 + k * 130) }, [
+        el('span', { class: 'topicos__n', 'aria-hidden': 'true', text: dois(k + 1) }),
+        el('span', { class: 'topicos__t', text: t })
+      ]);
+    })) : null;
+
+    var lerMais = null;
+    if (m.texto) {
+      lerMais = el('button', { class: 'ler-mais anim', type: 'button', style: atraso(1250), html: 'Ler matéria inteira ' + seta('dir') });
+      lerMais.addEventListener('click', function () { abrirLeitura(); });
+      p.lerMais = lerMais;
+    }
+
+    var video = m.video ? botaoVideo(m.video, 'anim', atraso(1350)) : null;
+    var acoes = (lerMais || video) ? el('div', { class: 'materia__acoes' }, [lerMais, video]) : null;
+
+    var indicador = null;
+    if (m.indicador) {
+      var valor = el('p', { class: 'indicador__valor', text: m.indicador.valor });
+      p.valorEl = valor;
+      indicador = el('div', { class: 'indicador anim', style: atraso(1000) }, [
+        el('span', { class: 'indicador__barra anim-traco-v', style: atraso(1100) }),
+        el('div', { class: 'indicador__dado' }, [valor, m.indicador.texto ? el('p', { class: 'indicador__texto', text: m.indicador.texto }) : null])
+      ]);
+    }
+
+    var resumo = p.resumo = el('div', { class: 'materia__resumo' }, [
+      el('header', { class: 'cabeca anim-fade', style: atraso(80) }, [
+        el('img', { class: 'cabeca__logo', src: m.quadro ? 'assets/img/logo-caruso-horizontal-branco.png' : 'assets/img/logo-caruso-horizontal.png', alt: 'CARUSO', width: 854, height: 120 }),
+        el('p', { class: 'cabeca__jornal', text: 'The CARUSO News · ' + sigla(ed) })
+      ]),
+      m.quadro ? marcaQuadro(m.quadro, 'anim' + (m.abertura ? ' quadro-marca--grande' : ''), atraso(260)) : null,
+      el('h2', { class: 'materia__titulo anim' + (m.titulo.length > 75 ? ' materia__titulo--longo' : ''), style: atraso(380), id: 'titulo-' + m.slug, text: m.titulo }),
+      m.resumo ? el('p', { class: 'materia__linha-apoio anim', style: atraso(540), text: m.resumo }) : null,
+      m.autor ? el('p', { class: 'materia__autor anim', style: atraso(620) }, [
+        'Por ', el('strong', { text: m.autor }), m.funcao ? el('span', { text: ', ' + m.funcao }) : null
+      ]) : null,
+      topicos && m.abertura ? el('p', { class: 'topicos__rotulo anim', style: atraso(660), text: 'Nesta edição da coluna' }) : null,
+      topicos,
+      (acoes || indicador) ? el('div', { class: 'materia__base' }, [acoes, indicador]) : null
+    ]);
+
+    p.leitura = el('div', { class: 'leitura', hidden: true, tabindex: '-1', role: 'region', 'aria-label': 'Matéria inteira' });
+
+    p.el = el('section', {
+      class: 'pagina pagina--materia' + (m.quadro ? ' materia--quadro' : '') + (m.abertura ? ' materia--abertura' : ''),
+      'aria-roledescription': 'página',
+      'aria-label': 'Página ' + n + ' de ' + total + ': ' + m.titulo
+    }, [
+      foto,
+      el('div', { class: 'materia__conteudo' }, [resumo, p.leitura, paginador(n, total)])
+    ]);
+    return p;
+  }
+
+  function atualizarCredito(p, k, imediato) {
+    var f = p.m.fotos[k];
+    var txt = f && f.credito ? (/^foto/i.test(f.credito) ? f.credito : 'Foto: ' + f.credito) : '';
+    var leg = f && f.legenda ? f.legenda : '';
+    p.legenda.textContent = leg;
+    p.legenda.hidden = !leg;
+    if (imediato || reduzido.matches) { p.credito.textContent = txt; return; }
+    if (p.credito.textContent === txt) return;
+    p.credito.style.opacity = '0';
+    setTimeout(function () { p.credito.textContent = txt; p.credito.style.opacity = ''; }, 500);
+  }
+
+  function montar(ed) {
+    sairLeituraSilenciosa();
+    paginasEl.innerHTML = '';
+    progressoEl.innerHTML = '';
+    var total = ed.materias.length + 1 + (ed.aniversariantes ? 1 : 0) + (ed.numeros ? 1 : 0) + (ed.dicas ? 1 : 0) + (ed.despedidas ? 1 : 0) + (ed.vendas ? 1 : 0);
+    E.edicao = ed;
+    E.paginas = [criarCapa(ed, total)].concat(ed.materias.map(function (m, i) { return criarMateria(ed, m, i, total); }));
+    if (ed.aniversariantes) E.paginas.push(criarAniversariantes(ed, ed.aniversariantes, E.paginas.length + 1, total));
+    if (ed.numeros) E.paginas.push(criarNumeros(ed, ed.numeros, E.paginas.length + 1, total));
+    if (ed.despedidas) E.paginas.push(criarDespedidas(ed, ed.despedidas, E.paginas.length + 1, total));
+    if (ed.vendas) E.paginas.push(criarVendas(ed, ed.vendas, E.paginas.length + 1, total));
+    if (ed.dicas) E.paginas.push(criarDicas(ed, ed.dicas, E.paginas.length + 1, total));
+    E.paginas.forEach(function (p, k) {
+      p.el.setAttribute('inert', '');
+      p.el.setAttribute('aria-hidden', 'true');
+      paginasEl.appendChild(p.el);
+      var seg = el('button', { class: 'segmento', type: 'button', 'aria-label': 'Ir para a página ' + (k + 1) + ': ' + p.titulo }, [el('span', null, [el('i')])]);
+      seg.addEventListener('click', function () { ir(k, { manual: true }); });
+      p.seg = seg.querySelector('i');
+      p.ultimoProgresso = -1;
+      progressoEl.appendChild(seg);
+    });
+    E.atual = -1;
+    document.title = 'The CARUSO News | ' + ed.nome;
+    ajustarPaginas();
+    // As fontes podem terminar de carregar depois: recalcula o encaixe das páginas.
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(ajustarPaginas);
+  }
+
+  // Se o conteúdo de uma página não couber na tela, usa uma versão mais compacta
+  // Quanto o conteúdo do resumo passa da altura disponível. Usa offsetTop/offsetHeight,
+  // que ignoram o deslocamento das animações de entrada.
+  function excesso(r) {
+    var filhos = Array.prototype.filter.call(r.children, function (c) { return c.offsetParent !== null; });
+    if (!filhos.length) return 0;
+    var pri = filhos[0], ult = filhos[filhos.length - 1];
+    var cs = getComputedStyle(r);
+    var topo = pri.offsetTop - parseFloat(getComputedStyle(pri).marginTop);
+    var fim = ult.offsetTop + ult.offsetHeight + parseFloat(getComputedStyle(ult).marginBottom);
+    return fim - topo + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) - r.clientHeight;
+  }
+
+  // No computador, a base do contorno da marca fica alinhada à linha de base da palavra "News".
+  var telaRetrato = window.matchMedia('(max-width: 760px), (max-aspect-ratio: 4/5)');
+  function alinharMonte(capa) {
+    var monte = capa.querySelector('.capa__monte');
+    var linha = capa.querySelectorAll('.capa__titulo .linha')[2];
+    if (!monte || !linha) return;
+    monte.style.bottom = '';
+    if (telaRetrato.matches) return;
+    var marca = document.createElement('span');
+    marca.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+    linha.appendChild(marca);
+    var base = marca.getBoundingClientRect().top;
+    linha.removeChild(marca);
+    var pr = capa.getBoundingClientRect();
+    var mr = monte.getBoundingClientRect();
+    if (!pr.height || !mr.height) return;
+    var escala = pr.height / capa.offsetHeight || 1;
+    // o traço da base fica 3 unidades acima do fim do desenho (viewBox 85–391, base em 388)
+    var folga = mr.height * 3 / 306;
+    monte.style.bottom = Math.round((pr.bottom - base - folga) / escala * 10) / 10 + 'px';
+  }
+
+  function ajustarPaginas() {
+    var capa = E.paginas[0] && E.paginas[0].tipo === 'capa' ? E.paginas[0].el : null;
+    if (capa) alinharMonte(capa);
+    E.paginas.forEach(function (p) {
+      if (p.tipo !== 'materia') return;
+      p.el.classList.remove('materia--compacta', 'materia--mini');
+      if (excesso(p.resumo) > 2) p.el.classList.add('materia--compacta');
+      if (excesso(p.resumo) > 2) p.el.classList.add('materia--mini');
+    });
+  }
+  var timerAjuste;
+  window.addEventListener('resize', function () { clearTimeout(timerAjuste); timerAjuste = setTimeout(ajustarPaginas, 200); });
+
+  /* ------------------------------------------------------------------ */
+  /* Navegação entre páginas                                             */
+  /* ------------------------------------------------------------------ */
+
+  function paginaAtual() { return E.paginas[E.atual]; }
+
+  function ir(i, op) {
+    op = op || {};
+    var n = E.paginas.length;
+    if (!n) return;
+    i = Math.max(0, Math.min(n - 1, i));
+    if (E.lendo) fecharLeitura({ semFoco: true });
+    var mudou = i !== E.atual;
+    E.atual = i;
+    E.decorrido = 0;
+    E.decorridoFoto = 0;
+    E.fim = false;
+
+    E.paginas.forEach(function (p, k) {
+      var ativa = k === i;
+      if (ativa && !mudou) { p.el.classList.remove('is-ativa'); void p.el.offsetWidth; }
+      p.el.classList.toggle('is-ativa', ativa);
+      if (ativa) { p.el.removeAttribute('inert'); p.el.setAttribute('aria-hidden', 'false'); }
+      else { p.el.setAttribute('inert', ''); p.el.setAttribute('aria-hidden', 'true'); }
+    });
+
+    var p = E.paginas[i];
+    if (p.tipo === 'materia') {
+      reiniciarFotos(p);
+      contarIndicador(p);
+    }
+    if (p.contar) p.contar();
+    carregarFotos(p);
+    if (E.paginas[i + 1]) carregarFotos(E.paginas[i + 1]);
+    if (op.manual) anunciar('Página ' + (i + 1) + ' de ' + n + ': ' + p.titulo);
+    atualizarControles();
+    atualizarHash();
+  }
+
+  function fimDaPagina() {
+    if (E.atual < E.paginas.length - 1) ir(E.atual + 1);
+    else {
+      E.fim = true;
+      E.decorrido = paginaAtual().duracao;
+      atualizarControles();
+      anunciar('Fim da edição.');
+    }
+  }
+
+  function carregarFotos(p) {
+    if (p && !p.slides) { p.el.querySelectorAll('img[loading="lazy"]').forEach(function (img) { img.loading = 'eager'; }); return; }
+    if (!p) return;
+    p.slides.forEach(function (s) { s.querySelectorAll('img').forEach(function (img) { if (img.loading === 'lazy') img.loading = 'eager'; }); });
+  }
+
+  function reiniciarFotos(p) {
+    if (!p.slides.length) return;
+    p.fotoAtual = 0;
+    p.slides.forEach(function (s) { s.classList.remove('is-ativa'); });
+    void p.slides[0].offsetWidth;
+    p.slides[0].classList.add('is-ativa');
+    atualizarCredito(p, 0, true);
+  }
+
+  function trocarFoto(p, k) {
+    var n = p.slides.length;
+    if (n < 2) return;
+    k = ((k % n) + n) % n;
+    p.slides[p.fotoAtual].classList.remove('is-ativa');
+    p.fotoAtual = k;
+    p.slides[k].classList.add('is-ativa');
+    atualizarCredito(p, k);
+  }
+
+  // Número em destaque "conta" até o valor final (ex.: 0 → 42%)
+  function contarIndicador(p) {
+    if (!p.valorEl) return;
+    p.contagem = {};
+    contarValor(p.valorEl, p.m.indicador.valor, 1050, p.contagem, function () { return p.contagem; });
+  }
+
+  // Anima um número de 0 até o valor final ("1.200", "30,7%", "166"...).
+  function contarValor(alvoEl, final, espera, token, atual) {
+    var r = /^(\D*?)(\d{1,3}(?:\.\d{3})+|\d+)(,\d+)?(.*)$/.exec(final);
+    if (!r || reduzido.matches) { alvoEl.textContent = final; return; }
+    var inteiro = Number(r[2].replace(/\./g, ''));
+    var dec = r[3] ? r[3].length - 1 : 0;
+    var alvo = inteiro + (dec ? Number('0.' + r[3].slice(1)) : 0);
+    var fmt = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: r[2].indexOf('.') > -1 });
+    alvoEl.textContent = r[1] + fmt.format(0) + r[4];
+    var inicio = null, DUR = 1500;
+    function passo(t) {
+      if (atual() !== token) return;
+      if (inicio == null) inicio = t;
+      var x = (t - inicio - espera) / DUR;
+      if (x < 0) { requestAnimationFrame(passo); return; }
+      if (x >= 1) { alvoEl.textContent = final; return; }
+      var e = 1 - Math.pow(1 - x, 3);
+      alvoEl.textContent = r[1] + fmt.format(dec ? alvo * e : Math.round(alvo * e)) + r[4];
+      requestAnimationFrame(passo);
+    }
+    requestAnimationFrame(passo);
+  }
+
+  function botaoAmpliar() {
+    var b = el('button', {
+      class: 'foto__ampliar', type: 'button', 'aria-label': 'Ver fotos ampliadas', title: 'Ver fotos ampliadas',
+      html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>'
+    });
+    b.addEventListener('click', function () { var p = paginaAtual(); if (p && p.tipo === 'materia') abrirGaleria(p, p.fotoAtual); });
+    return b;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Galeria: fotos ampliadas com biblioteca de miniaturas               */
+  /* ------------------------------------------------------------------ */
+
+  var galeria = $('galeria');
+  var G = { p: null, i: 0, miniaturas: [] };
+
+  function abrirGaleria(p, i) {
+    G.p = p;
+    var lista = $('galeria-miniaturas');
+    lista.innerHTML = '';
+    G.miniaturas = p.m.fotos.map(function (f, k) {
+      var b = el('button', { class: 'galeria__mini', type: 'button', 'aria-label': 'Foto ' + (k + 1) + ' de ' + p.m.fotos.length + (f.legenda ? ': ' + f.legenda : '') }, [
+        el('img', { src: f.src, alt: '', loading: 'lazy', decoding: 'async' })
+      ]);
+      b.addEventListener('click', function () { mostrarNaGaleria(k); });
+      lista.appendChild(b);
+      return b;
+    });
+    $('galeria-titulo').textContent = p.m.titulo;
+    lista.hidden = p.m.fotos.length < 2;
+    galeria.classList.toggle('galeria--unica', p.m.fotos.length < 2);
+    E.galeria = true;
+    atualizarControles();
+    if (typeof galeria.showModal === 'function') galeria.showModal(); else galeria.setAttribute('open', '');
+    mostrarNaGaleria(i || 0, true);
+    $('galeria-fechar').focus({ preventScroll: true });
+  }
+
+  function mostrarNaGaleria(k, imediato) {
+    var fotos = G.p.m.fotos, n = fotos.length;
+    k = ((k % n) + n) % n;
+    G.i = k;
+    var f = fotos[k];
+    var img = $('galeria-img');
+    var trocar = function () {
+      img.src = f.src;
+      img.alt = f.legenda || ('Foto ' + (k + 1) + ' da matéria');
+      $('galeria-legenda').textContent = f.descricao || f.legenda || '';
+      $('galeria-credito').textContent = f.credito ? (/^foto/i.test(f.credito) ? f.credito : 'Foto: ' + f.credito) : '';
+      $('galeria-contador').textContent = (k + 1) + ' / ' + n;
+      img.classList.remove('is-saindo');
+    };
+    if (imediato || reduzido.matches) trocar();
+    else { img.classList.add('is-saindo'); setTimeout(trocar, 220); }
+    G.miniaturas.forEach(function (b, j) {
+      if (j === k) { b.setAttribute('aria-current', 'true'); b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reduzido.matches ? 'auto' : 'smooth' }); }
+      else b.removeAttribute('aria-current');
+    });
+    $('galeria-anterior').hidden = $('galeria-proxima').hidden = n < 2;
+  }
+
+  $('galeria-fechar').addEventListener('click', function () { galeria.close(); });
+  $('galeria-anterior').addEventListener('click', function () { mostrarNaGaleria(G.i - 1); });
+  $('galeria-proxima').addEventListener('click', function () { mostrarNaGaleria(G.i + 1); });
+  galeria.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowRight') { e.preventDefault(); mostrarNaGaleria(G.i + 1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); mostrarNaGaleria(G.i - 1); }
+  });
+  galeria.addEventListener('click', function (e) { if (e.target === galeria || e.target.classList.contains('galeria__palco')) galeria.close(); });
+  (function () {
+    var t = null, palco = galeria.querySelector('.galeria__palco');
+    palco.addEventListener('touchstart', function (e) { t = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }, { passive: true });
+    palco.addEventListener('touchend', function (e) {
+      if (!t) return;
+      var dx = e.changedTouches[0].clientX - t.x, dy = e.changedTouches[0].clientY - t.y;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) mostrarNaGaleria(G.i + (dx < 0 ? 1 : -1));
+      t = null;
+    }, { passive: true });
+  })();
+  galeria.addEventListener('close', function () {
+    E.galeria = false;
+    ultimoT = null;
+    // a foto da matéria passa a ser a última vista na galeria
+    var p = G.p;
+    if (p && p === paginaAtual() && p.slides.length > 1 && G.i !== p.fotoAtual) { trocarFoto(p, G.i); E.decorridoFoto = 0; }
+    atualizarControles();
+    var b = p && p.el.querySelector('.foto__ampliar');
+    if (b && E.lendo) b.focus({ preventScroll: true });
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* Clique na tela: direita avança, esquerda volta                      */
+  /* ------------------------------------------------------------------ */
+
+  var INTERATIVOS = 'a, button, input, textarea, select, label, summary, [role="button"], .leitura, .controles';
+  paginasEl.addEventListener('click', function (e) {
+    if (E.lendo || !E.paginas.length) return;
+    if (e.target.closest(INTERATIVOS)) return;
+    var sel = window.getSelection && window.getSelection();
+    if (sel && String(sel).length) return;
+    var r = paginasEl.getBoundingClientRect();
+    ir(E.atual + (e.clientX - r.left > r.width / 2 ? 1 : -1), { manual: true });
+  });
+  // Dica visual (só com mouse): seta discreta no lado para onde o clique leva
+  paginasEl.addEventListener('mousemove', function (e) {
+    if (E.lendo || e.target.closest(INTERATIVOS)) { jornal.removeAttribute('data-lado'); return; }
+    var r = paginasEl.getBoundingClientRect();
+    var lado = e.clientX - r.left > r.width / 2 ? 'dir' : 'esq';
+    if ((lado === 'esq' && E.atual <= 0) || (lado === 'dir' && E.atual >= E.paginas.length - 1)) lado = '';
+    if (lado) jornal.setAttribute('data-lado', lado); else jornal.removeAttribute('data-lado');
+  });
+  paginasEl.addEventListener('mouseleave', function () { jornal.removeAttribute('data-lado'); });
+
+  /* ------------------------------------------------------------------ */
+  /* Matéria inteira                                                     */
+  /* ------------------------------------------------------------------ */
+
+  function abrirLeitura() {
+    var p = paginaAtual();
+    if (!p || p.tipo !== 'materia' || !p.m.texto) return;
+    var m = p.m, c = p.leitura;
+    c.innerHTML = '';
+
+    var voltar = el('button', { class: 'leitura__voltar', type: 'button', html: seta('esq') + ' Voltar ao resumo' });
+    voltar.addEventListener('click', function () { fecharLeitura(); });
+    var minutos = Math.max(1, Math.round(contarPalavras(m.titulo + ' ' + m.resumo + ' ' + m.texto) / 200));
+
+    var fim = el('div', { class: 'leitura__fim' });
+    var seguinte = E.paginas[E.atual + 1];
+    if (seguinte) {
+      var b = el('button', { class: 'leitura__seguinte', type: 'button' }, [el('small', { text: 'Próxima matéria' }), el('span', { text: seguinte.titulo })]);
+      b.addEventListener('click', function () { ir(E.atual + 1, { manual: true }); });
+      fim.appendChild(b);
+    }
+    var voltar2 = el('button', { class: 'ler-mais', type: 'button', html: seta('esq') + ' Voltar ao resumo' });
+    voltar2.addEventListener('click', function () { fecharLeitura(); });
+    fim.appendChild(el('div', { class: 'materia__acoes' }, [m.video ? botaoVideo(m.video) : null, voltar2]));
+
+    c.appendChild(el('div', { class: 'leitura__barra' }, [voltar, el('span', { class: 'leitura__tempo', text: 'Leitura de ' + minutos + ' min' })]));
+    c.appendChild(el('article', { class: 'leitura__artigo', 'aria-labelledby': 'leitura-' + m.slug }, [
+      m.quadro ? marcaQuadro(m.quadro, 'quadro-marca--leitura') : null,
+      el('h2', { class: 'leitura__titulo', id: 'leitura-' + m.slug, text: m.titulo }),
+      m.resumo ? el('p', { class: 'leitura__apoio', text: m.resumo }) : null,
+      (m.autor || m.projeto) ? el('div', { class: 'leitura__autor' }, [
+        m.autor ? el('p', null, [el('strong', { text: m.autor }), m.funcao ? ', ' + m.funcao : '']) : null,
+        m.projeto ? el('p', { text: 'Projeto ' + m.projeto }) : null
+      ]) : null,
+      el('div', { class: 'corpo', html: textoParaHtml(m.texto) }),
+      fim
+    ]));
+
+    E.lendo = true;
+    c.hidden = false;
+    c.scrollTop = 0;
+    void c.offsetWidth;
+    c.classList.add('is-aberta');
+    p.el.classList.add('materia--lendo');
+    p.resumo.setAttribute('inert', '');
+    voltar.focus({ preventScroll: true });
+    atualizarControles();
+    atualizarHash();
+  }
+
+  function fecharLeitura(op) {
+    op = op || {};
+    var p = paginaAtual();
+    if (!E.lendo || !p || !p.leitura) { E.lendo = false; return; }
+    E.lendo = false;
+    var c = p.leitura;
+    c.classList.remove('is-aberta');
+    p.el.classList.remove('materia--lendo');
+    p.resumo.removeAttribute('inert');
+    setTimeout(function () { if (!c.classList.contains('is-aberta')) { c.hidden = true; c.innerHTML = ''; } }, 500);
+    if (!op.semFoco && p.lerMais) p.lerMais.focus({ preventScroll: true });
+    atualizarControles();
+    atualizarHash();
+  }
+
+  function sairLeituraSilenciosa() {
+    if (E.lendo) fecharLeitura({ semFoco: true });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Relógio: avanço automático, fotos e barra de progresso             */
+  /* ------------------------------------------------------------------ */
+
+  function paginaRodando() { return E.tocando && !E.fim && !E.lendo && !E.painel && !E.galeria && !E.dica && !document.hidden; }
+  function fotosRodando() { return (E.tocando || E.lendo) && !E.painel && !E.galeria && !E.dica && !document.hidden; }
+
+  var ultimoT = null;
+  function relogio(t) {
+    var dt = ultimoT == null ? 0 : Math.min(t - ultimoT, 120);
+    ultimoT = t;
+    var p = paginaAtual();
+    if (p) {
+      if (paginaRodando()) {
+        E.decorrido += dt;
+        if (E.decorrido >= p.duracao) fimDaPagina();
+      }
+      p = paginaAtual();
+      if (fotosRodando() && p.slides && p.slides.length > 1) {
+        E.decorridoFoto += dt;
+        if (E.decorridoFoto >= TEMPO_FOTO) { E.decorridoFoto = 0; trocarFoto(p, p.fotoAtual + 1); }
+      }
+      desenharProgresso();
+    }
+    requestAnimationFrame(relogio);
+  }
+
+  function desenharProgresso() {
+    E.paginas.forEach(function (p, k) {
+      var v = k < E.atual ? 1 : k > E.atual ? 0 : Math.min(1, E.decorrido / p.duracao);
+      v = Math.round(v * 1000) / 1000;
+      if (v !== p.ultimoProgresso) { p.seg.style.transform = 'scaleX(' + v + ')'; p.ultimoProgresso = v; }
+    });
+  }
+
+  function atualizarControles() {
+    var n = E.paginas.length;
+    btnAnterior.disabled = E.atual <= 0;
+    btnProxima.disabled = E.atual >= n - 1;
+    var parado = !E.tocando || E.lendo;
+    jornal.classList.toggle('is-pausado', parado && !E.fim);
+    jornal.classList.toggle('is-fim', E.fim);
+    jornal.classList.toggle('fotos-pausadas', !(E.tocando || E.lendo));
+    btnPlay.setAttribute('aria-label', E.fim ? 'Recomeçar a edição' : parado ? (E.lendo ? 'Continuar a apresentação' : 'Continuar') : 'Pausar');
+    E.paginas.forEach(function (p, k) {
+      var s = p.seg.parentNode.parentNode;
+      if (k === E.atual) s.setAttribute('aria-current', 'step'); else s.removeAttribute('aria-current');
+    });
+  }
+
+  function anunciar(t) { $('anuncio').textContent = t; }
+
+  /* ------------------------------------------------------------------ */
+  /* Controles                                                           */
+  /* ------------------------------------------------------------------ */
+
+  btnAnterior.addEventListener('click', function () { ir(E.atual - 1, { manual: true }); });
+  btnProxima.addEventListener('click', function () { ir(E.atual + 1, { manual: true }); });
+  btnPlay.addEventListener('click', function () {
+    if (E.fim) { E.tocando = true; ir(0, { manual: true }); return; }
+    if (E.lendo) { fecharLeitura({ semFoco: true }); E.tocando = true; }
+    else E.tocando = !E.tocando;
+    atualizarControles();
+    anunciar(E.tocando ? 'Apresentação continuando.' : 'Apresentação pausada.');
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (E.painel || E.galeria || E.dica || e.altKey || e.ctrlKey || e.metaKey) return;
+    var alvo = e.target;
+    var interativo = alvo && /^(BUTTON|A|INPUT|TEXTAREA|SELECT)$/.test(alvo.tagName);
+    if (e.key === 'ArrowRight') { e.preventDefault(); ir(E.atual + 1, { manual: true }); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); ir(E.atual - 1, { manual: true }); }
+    else if (e.key === 'Escape' && E.lendo) { e.preventDefault(); fecharLeitura(); }
+    else if ((e.key === ' ' || e.key === 'k') && !interativo && !E.lendo) { e.preventDefault(); btnPlay.click(); }
+  });
+
+  // Arrastar para os lados no celular
+  var toque = null;
+  paginasEl.addEventListener('touchstart', function (e) {
+    toque = E.lendo ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }, { passive: true });
+  paginasEl.addEventListener('touchend', function (e) {
+    if (!toque) return;
+    var dx = e.changedTouches[0].clientX - toque.x, dy = e.changedTouches[0].clientY - toque.y;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) ir(E.atual + (dx < 0 ? 1 : -1), { manual: true });
+    toque = null;
+  }, { passive: true });
+
+  document.addEventListener('visibilitychange', function () { ultimoT = null; });
+
+  /* ------------------------------------------------------------------ */
+  /* Lista de edições                                                    */
+  /* ------------------------------------------------------------------ */
+
+  $('btn-edicoes').addEventListener('click', function () {
+    var lista = $('painel-lista');
+    lista.innerHTML = '';
+    LISTA.forEach(function (info) {
+      var atual = E.edicao && info.id === E.edicao.id;
+      var manchete = el('span', { class: 'painel__manchete' });
+      var nome = el('span', { class: 'painel__nome', text: info.nome });
+      if (atual) nome.appendChild(el('em', { text: 'Atual' }));
+      var a = el('a', { href: '#/' + info.id, 'aria-current': atual ? 'page' : null }, [
+        el('span', { class: 'painel__n', 'aria-hidden': 'true', text: info.numero != null ? dois(info.numero) : '·' }),
+        nome, manchete
+      ]);
+      a.addEventListener('click', function (e) {
+        if (atual) { e.preventDefault(); painel.close(); ir(0, { manual: true }); }
+        else painel.close();
+      });
+      lista.appendChild(el('li', null, [a]));
+      carregarEdicao(info.id).then(function (ed) {
+        manchete.textContent = ed.materias.map(function (m) { return m.titulo; }).slice(0, 3).join(' · ');
+      }).catch(function () {});
+    });
+    E.painel = true;
+    atualizarControles();
+    if (typeof painel.showModal === 'function') painel.showModal(); else painel.setAttribute('open', '');
+  });
+  $('painel-fechar').addEventListener('click', function () { painel.close(); });
+  painel.addEventListener('click', function (e) { if (e.target === painel) painel.close(); });
+  painel.addEventListener('close', function () { E.painel = false; ultimoT = null; atualizarControles(); });
+
+  (function contatos() {
+    var ul = $('painel-contatos');
+    [
+      CONFIG.email && { t: CONFIG.email, h: 'mailto:' + CONFIG.email },
+      CONFIG.site && { t: CONFIG.site.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), h: CONFIG.site },
+      CONFIG.linkedin && { t: 'LinkedIn', h: CONFIG.linkedin },
+      CONFIG.instagram && { t: 'Instagram', h: CONFIG.instagram }
+    ].filter(Boolean).forEach(function (c) {
+      ul.appendChild(el('li', null, [el('a', { href: c.h, target: /^https?:/.test(c.h) ? '_blank' : null, rel: 'noopener', text: c.t })]));
+    });
+  })();
+
+  /* ------------------------------------------------------------------ */
+  /* Endereço: #/AAAA-MM , #/AAAA-MM/materia , #/AAAA-MM/materia/ler     */
+  /* ------------------------------------------------------------------ */
+
+  function hashAtual() {
+    if (!E.edicao) return '';
+    var h = '#/' + E.edicao.id;
+    var p = paginaAtual();
+    if (p && p.tipo === 'materia') h += '/' + p.m.slug + (E.lendo ? '/ler' : '');
+    else if (p && p.slug) h += '/' + p.slug;
+    return h;
+  }
+  var hashEscrito = null;
+  function atualizarHash() {
+    var h = hashAtual();
+    if (!h || h === location.hash) return;
+    hashEscrito = h;
+    try { history.replaceState(null, '', h); } catch (e) { /* ambiente sem histórico */ }
+  }
+
+  function lerRota() {
+    var h = location.hash;
+    if (h && h.indexOf('#/') !== 0) return null;
+    var partes = h.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+    return { edicao: partes[0] || (LISTA[0] && LISTA[0].id), slug: partes[1] || null, ler: partes[2] === 'ler' };
+  }
+
+  var pedido = 0;
+  function rota() {
+    var r = lerRota();
+    if (!r) return;
+    if (location.hash && location.hash === hashEscrito) return;
+    if (!r.edicao) { erro('Nenhuma edição cadastrada em edicoes/edicoes.js.'); return; }
+    var meu = ++pedido;
+    var trocou = !E.edicao || E.edicao.id !== r.edicao;
+    if (trocou && !edicoes[r.edicao]) estadoCarregando();
+    carregarEdicao(r.edicao).then(function (ed) {
+      if (meu !== pedido) return;
+      if (trocou) { montar(ed); E.tocando = true; }
+      var alvo = 0;
+      if (r.slug) E.paginas.forEach(function (p, k) { if ((p.tipo === 'materia' && p.m.slug === r.slug) || p.slug === r.slug) alvo = k; });
+      ir(alvo);
+      if (r.ler && alvo > 0) abrirLeitura();
+      var v = vizinhas(ed.id);
+      v.forEach(function (x) { carregarEdicao(x.id).catch(function () {}); });
+    }).catch(function (err) {
+      if (meu !== pedido) return;
+      erro(err.message);
+    });
+  }
+
+  function vizinhas(id) {
+    var i = -1;
+    LISTA.forEach(function (x, k) { if (x.id === id) i = k; });
+    return [LISTA[i - 1], LISTA[i + 1]].filter(Boolean);
+  }
+
+  function estadoCarregando() {
+    E.paginas = []; E.edicao = null;
+    progressoEl.innerHTML = '';
+    paginasEl.innerHTML = '<div class="estado">Carregando edição…</div>';
+  }
+
+  function erro(msg) {
+    E.paginas = []; E.edicao = null; E.lendo = false;
+    progressoEl.innerHTML = '';
+    paginasEl.innerHTML = '';
+    var ultima = LISTA[0];
+    paginasEl.appendChild(el('div', { class: 'estado' }, [
+      el('strong', { text: 'Esta edição não pôde ser aberta.' }),
+      el('span', { text: msg }),
+      ultima ? el('a', { href: '#/' + ultima.id, text: 'Abrir a edição mais recente' }) : null
+    ]));
+    btnAnterior.disabled = btnProxima.disabled = true;
+    document.title = 'The CARUSO News';
+  }
+
+  window.addEventListener('hashchange', function () { hashEscrito = null; rota(); });
+
+  rota();
+  requestAnimationFrame(relogio);
+})();
