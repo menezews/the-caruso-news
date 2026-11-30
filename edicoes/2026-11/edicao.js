@@ -12,6 +12,7 @@
  *  - fotos      → quantas quiser; trocam sozinhas com fade.
  *                 legenda: aparece sobre a foto quando a matéria inteira está aberta
  *                 descricao: (opcional) texto mais longo, mostrado só na foto ampliada
+ *                 focoCelular / ajusteCelular / mostrarCelular: enquadramento só no celular
  *                 credito: aparece sempre, como "Foto: ..."
  *                 foco:    parte da foto a priorizar no corte ("top", "left", "30% 50%"...)
  *                 ajuste: "inteira" → mostra a foto inteira, sem corte (bom para fotos
@@ -71,7 +72,7 @@ Mais um exemplo de como criatividade, cuidado e trabalho em equipe fazem a difer
       autor: "Luiz Alexandre Colin Gomes Filho",
       funcao: "Gerente de Projetos e Gestor de HSSE",
       fotos: [
-        { arquivo: "fotos/reuniao-ima-1.jpg", legenda: "Reunião técnica com o IMA e a Neoenergia sobre as compensações ambientais e o projeto Juçaras por Aí.", foco: "55% 50%" },
+        { arquivo: "fotos/reuniao-ima-1.jpg", legenda: "Reunião técnica com o IMA e a Neoenergia sobre as compensações ambientais e o projeto Juçaras por Aí.", foco: "55% 50%", ajusteCelular: "inteira" },
         { arquivo: "fotos/reuniao-ima-2.jpg", legenda: "Participantes da reunião.", ajuste: "inteira" }
       ],
       texto: `
@@ -178,7 +179,7 @@ No Painel 2, Clarissa apresentou a palestra “Da viabilidade à evidência: boa
       autor: "Hannah Amaral",
       funcao: "Coordenadora de Projetos",
       fotos: [
-        { arquivo: "fotos/transmissao-bahia-1.jpg", legenda: "Imagem ilustrativa de linha de transmissão de energia.", credito: "Muharrem Alper / Pexels", foco: "50% 30%" }
+        { arquivo: "fotos/transmissao-bahia-1.jpg", legenda: "Imagem ilustrativa de linha de transmissão de energia.", credito: "Muharrem Alper / Pexels", foco: "50% 30%", mostrarCelular: "0% 50%" }
       ],
       texto: `
 A atuação da Caruso no setor de transmissão de energia ganhou mais um capítulo com a conquista, pela Neoenergia, do Lote 01 do Leilão de Transmissão ANEEL nº 04/2026, localizado no estado da Bahia.
@@ -230,7 +231,7 @@ As análises laboratoriais vão determinar a distribuição dos tamanhos dos gr�
       autor: "Clarissa Menin",
       funcao: "Diretora Técnica da SEACARUSO",
       fotos: [
-        { arquivo: "fotos/summit-dragagem-1.jpg", legenda: "Homenageados pela PIANC-YP Brasil no palco do Summit Dragagem 2026, em Santos (SP).", foco: "50% 62%" },
+        { arquivo: "fotos/summit-dragagem-1.jpg", legenda: "Homenageados pela PIANC-YP Brasil no palco do Summit Dragagem 2026, em Santos (SP).", foco: "50% 62%", focoCelular: "50% 46%" },
         { arquivo: "fotos/summit-dragagem-2.jpg", legenda: "Placa de homenagem da PIANC-YP Brasil a Clarissa Menin.", ajuste: "inteira" }
       ],
       texto: `
