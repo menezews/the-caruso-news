@@ -232,7 +232,9 @@ svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1
 .pagina.is-ativa .foto__palco { animation: foto-entra 1.6s var(--suave) both; }
 .foto__slide { position: absolute; inset: 0; margin: 0; opacity: 0; transition: opacity 1.4s ease; }
 .foto__slide.is-ativa { opacity: 1; z-index: 1; }
-.foto__slide img { width: 100%; height: 100%; object-fit: cover; }
+.foto__slide img { width: 100%; height: 100%; object-fit: cover; object-position: var(--foco, center); }
+.foto__slide img.foto__fundo { display: none; }
+.foto__slide--inteira img.foto__fundo { display: block; }
 .foto__slide.is-ativa img { animation: kenburns var(--foto-dur, 7400ms) linear both; }
 /* ajuste: "inteira" → foto inteira, sem corte, sobre um fundo desfocado da própria foto */
 .foto__slide--inteira img.foto__fundo {
@@ -539,8 +541,21 @@ svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1
   .pagina--materia { grid-template-columns: 1fr; grid-template-rows: 27% minmax(0, 1fr); }
   .foto__credito { left: 7cqw; bottom: 5cqw; font-size: clamp(9px, 1.9cqw, 12px); }
   .foto__numero { right: 6.5cqw; bottom: 3cqw; font-size: clamp(46px, 13cqw, 90px); }
-  .foto__legenda { left: 7cqw; right: 7cqw; bottom: 10cqw; font-size: clamp(11px, 2.6cqw, 14px); }
-  .materia--lendo .foto__credito { opacity: .75; }
+  .foto__legenda { left: 7cqw; right: 7cqw; bottom: 4.2cqw; font-size: clamp(11px, 2.6cqw, 14px); }
+  .materia--lendo .foto__credito { opacity: .75; top: 4.2cqw; bottom: auto; }
+  /* Enquadramento só do celular (focoCelular, ajusteCelular, mostrarCelular) */
+  .foto__slide img { object-position: var(--foco-cel, var(--foco, center)); }
+  .foto__slide--inteira-cel img.foto__fundo, .foto__slide--faixa-cel img.foto__fundo { display: block; }
+  .foto__slide--inteira-cel img.foto__fundo { position: absolute; inset: -6%; width: 112%; height: 112%; object-fit: cover; filter: blur(28px) saturate(1.1) brightness(.62); }
+  .foto__slide--inteira-cel img.foto__principal { position: relative; object-fit: contain; }
+  .foto__slide--inteira-cel.is-ativa img.foto__principal { animation-name: kenburns-leve; }
+  .foto__slide--faixa-cel img.foto__fundo { position: absolute; inset: -6%; width: 112%; height: 112%; object-fit: cover; filter: blur(28px) saturate(1.1) brightness(.62); }
+  .foto__slide--faixa-cel img.foto__principal {
+    position: absolute; left: 0; right: 0; margin: 0 auto; width: auto; max-width: none;
+    height: calc(100% * var(--faixa-esc)); top: calc(-100% * var(--faixa-ini) * var(--faixa-esc));
+    object-fit: fill; transform-origin: 50% 0;
+  }
+  .foto__slide--faixa-cel.is-ativa img.foto__principal { animation-name: kenburns-leve; }
   .materia__resumo { padding: 6.4cqw 9cqw 5.6cqw 8cqw; }
   .cabeca { padding-bottom: 4.6cqw; }
   .cabeca__logo { height: clamp(13px, 3.3cqw, 20px); }
