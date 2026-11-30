@@ -75,7 +75,8 @@
       usados[slug] = true;
       var fotos = (m.fotos || []).map(function (f) {
         if (typeof f === 'string') f = { arquivo: f };
-        return { src: caminho(d.id, f.arquivo || f.src || ''), credito: f.credito || '', legenda: f.legenda || '', descricao: f.descricao || '', foco: f.foco || 'center', inteira: f.ajuste === 'inteira' };
+        return { src: caminho(d.id, f.arquivo || f.src || ''), credito: f.credito || '', legenda: f.legenda || '', descricao: f.descricao || '', foco: f.foco || 'center', inteira: f.ajuste === 'inteira',
+          focoCelular: f.focoCelular || '', inteiraCelular: f.ajusteCelular === 'inteira', faixaCelular: faixa(f.mostrarCelular) };
       }).filter(function (f) { return f.src; });
       var ind = m.indicador && m.indicador.valor != null && String(m.indicador.valor) !== ''
         ? { valor: String(m.indicador.valor), texto: m.indicador.texto || '' } : null;
@@ -616,6 +617,14 @@
     return { tipo: 'dicas', slug: 'dicas-culturais', el: sec, duracao: Math.max(TEMPO_MIN, Math.min(TEMPO_MAX, 6000 + palavras / PPM * 60000)), titulo: c.titulo };
   }
 
+  // mostrarCelular: "0% 50%" → no celular, mostra só essa faixa vertical da foto (de cima para baixo)
+  function faixa(v) {
+    var r = /^\s*(\d+(?:\.\d+)?)%?\s+(\d+(?:\.\d+)?)%?\s*$/.exec(v || '');
+    if (!r) return null;
+    var ini = Number(r[1]) / 100, fim = Number(r[2]) / 100;
+    return fim > ini ? { ini: ini, esc: 1 / (fim - ini) } : null;
+  }
+
   function criarMateria(ed, m, i, total) {
     var n = i + 2; // número da página (a capa é a 1)
     var p = { tipo: 'materia', m: m, indice: i, duracao: duracaoMateria(m), titulo: m.titulo, fotoAtual: 0, slides: [] };
@@ -626,14 +635,18 @@
       var img = el('img', {
         src: f.src, alt: '', decoding: 'async', draggable: 'false',
         loading: k === 0 && n <= 3 ? 'eager' : 'lazy',
-        style: 'object-position:' + f.foco
+        style: '--foco:' + f.foco + (f.focoCelular ? ';--foco-cel:' + f.focoCelular : '')
       });
       var filhos = [img];
-      if (f.inteira) {
+      if (f.inteira || f.inteiraCelular || f.faixaCelular) {
         img.className = 'foto__principal';
         filhos.unshift(el('img', { class: 'foto__fundo', src: f.src, alt: '', decoding: 'async', loading: img.getAttribute('loading'), 'aria-hidden': 'true' }));
       }
-      var fig = el('figure', { class: 'foto__slide' + (f.inteira ? ' foto__slide--inteira' : '') + (k === 0 ? ' is-ativa' : '') }, filhos);
+      var fig = el('figure', {
+        class: 'foto__slide' + (f.inteira ? ' foto__slide--inteira' : '') + (f.inteiraCelular ? ' foto__slide--inteira-cel' : '') +
+          (f.faixaCelular ? ' foto__slide--faixa-cel' : '') + (k === 0 ? ' is-ativa' : ''),
+        style: f.faixaCelular ? '--faixa-ini:' + f.faixaCelular.ini + ';--faixa-esc:' + f.faixaCelular.esc : null
+      }, filhos);
       p.slides.push(fig);
       palco.appendChild(fig);
     });
