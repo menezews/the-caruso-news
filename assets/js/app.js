@@ -25,6 +25,91 @@
   var MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
   var reduzido = window.matchMedia('(prefers-reduced-motion: reduce)');
 
+  /* ------------------------------------------------------------------ */
+  /* Contador de visualizações (opcional; grava numa planilha Google)    */
+  /* ------------------------------------------------------------------ */
+
+  var Contador = (function () {
+    var url = String(CONFIG.contador || '').trim();
+    var sites = Array.isArray(CONFIG.contadorSites) ? CONFIG.contadorSites : ['github.io'];
+    var CH_LEITOR = 'caruso-news-leitor', CH_FORA = 'caruso-news-nao-contar';
+    function guardar(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+    function lerChave(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+
+    var busca = new URLSearchParams(location.search);
+    if (busca.has('naocontar')) guardar(CH_FORA, '1');   // ?naocontar → este navegador deixa de ser contado
+    if (busca.has('contar')) guardar(CH_FORA, null);     // ?contar → volta a contar
+    var host = location.hostname.toLowerCase();
+    var noSite = !sites.length || sites.some(function (s) {
+      s = String(s).toLowerCase().replace(/^\./, '');
+      return host === s || host.slice(-(s.length + 1)) === '.' + s;
+    });
+    var ativo = /^https?:\/\//.test(url) && location.protocol !== 'file:' && noSite && lerChave(CH_FORA) !== '1';
+    if (!ativo) return { abertura: function () {}, pagina: function () {}, evento: function () {} };
+
+    // Código aleatório guardado no navegador: serve só para estimar quantas pessoas diferentes leram
+    var leitor = lerChave(CH_LEITOR);
+    if (!leitor) { leitor = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); guardar(CH_LEITOR, leitor); }
+
+    var dispositivo = (function () {
+      var toque = window.matchMedia('(pointer: coarse)').matches;
+      var menor = Math.min(screen.width || 0, screen.height || 0);
+      if (toque && menor && menor < 600) return 'Celular';
+      return toque ? 'Tablet' : 'Computador';
+    })();
+
+    var origem = (function () {
+      // Links de divulgação: ?origem=email ou ?origem=whatsapp
+      var o = (busca.get('origem') || '').trim();
+      if (o) {
+        var simples = o.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+        if (/^(email|mail|newsletter)$/.test(simples)) return 'E-mail';
+        if (/^(whatsapp|whats|wpp|zap|wa)$/.test(simples)) return 'WhatsApp';
+        return (o.charAt(0).toUpperCase() + o.slice(1)).slice(0, 60);
+      }
+      // Sem a marcação, tenta descobrir pelo site de onde a pessoa veio
+      var h = '';
+      try { h = document.referrer ? new URL(document.referrer).hostname : ''; } catch (e) {}
+      if (!h || h === host) return 'Direto';
+      if (/whatsapp/.test(h)) return 'WhatsApp';
+      if (/outlook|office|mail\.|live\.com/.test(h)) return 'E-mail';
+      return h.replace(/^www\./, '');
+    })();
+
+    var fila = [], timer = null, visto = {};
+    function enviar() {
+      clearTimeout(timer); timer = null;
+      while (fila.length) {
+        var corpo = JSON.stringify({ registros: fila.splice(0, 40) });
+        try {
+          fetch(url, { method: 'POST', mode: 'no-cors', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: corpo })
+            .catch(function () {});
+        } catch (e) {}
+      }
+    }
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') enviar(); });
+    window.addEventListener('pagehide', enviar);
+
+    function rotulo(ed) { return (ed.numero != null ? 'Nº ' + ed.numero + ' – ' : '') + (ed.nome || ed.id); }
+    // Cada acontecimento é contado uma vez por visita (recarregar a página conta de novo)
+    function registrar(evento, ed, pagina, titulo) {
+      if (!ed) return;
+      var chave = evento + '|' + ed.id + '|' + pagina + '|' + titulo;
+      if (visto[chave]) return;
+      visto[chave] = 1;
+      fila.push({ evento: evento, edicao: rotulo(ed), pagina: pagina || '', titulo: titulo || '', dispositivo: dispositivo, leitor: leitor, origem: origem });
+      if (!timer) timer = setTimeout(enviar, 2000);
+    }
+    return {
+      abertura: function (ed) { registrar('Abertura', ed, '', ''); },
+      pagina: function (ed, p) {
+        if (!p) return;
+        registrar('Página', ed, p.tipo === 'materia' ? p.m.slug : (p.slug || p.tipo), p.tipo === 'materia' ? p.m.titulo : p.titulo);
+      },
+      evento: registrar
+    };
+  })();
+
   var $ = function (id) { return document.getElementById(id); };
   var jornal = $('jornal');
   var paginasEl = $('paginas');
@@ -165,6 +250,10 @@
     });
     if (estilo) a.setAttribute('style', estilo);
     a.setAttribute('aria-label', 'Assistir vídeo (abre em outra aba)');
+    a.addEventListener('click', function () {
+      var p = paginaAtual();
+      if (p && p.tipo === 'materia') Contador.evento('Vídeo', E.edicao, p.m.slug, p.m.titulo);
+    });
     return a;
   }
 
@@ -549,6 +638,7 @@
     k = (k + n) % n;
     dicaAtual = { c: c, k: k };
     var x = c.itens[k];
+    Contador.evento('Dica cultural', E.edicao, 'dicas-culturais', x.tipo + ': ' + x.titulo);
     var fechar = el('button', { class: 'dica-painel__fechar', type: 'button', 'aria-label': 'Fechar', html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>' });
     fechar.addEventListener('click', function () { dicaDialog.close(); });
     var nav = null;
@@ -742,6 +832,7 @@
     progressoEl.innerHTML = '';
     var total = ed.materias.length + 1 + (ed.aniversariantes ? 1 : 0) + (ed.numeros ? 1 : 0) + (ed.dicas ? 1 : 0) + (ed.despedidas ? 1 : 0) + (ed.vendas ? 1 : 0);
     E.edicao = ed;
+    Contador.abertura(ed);
     E.paginas = [criarCapa(ed, total)].concat(ed.materias.map(function (m, i) { return criarMateria(ed, m, i, total); }));
     if (ed.aniversariantes) E.paginas.push(criarAniversariantes(ed, ed.aniversariantes, E.paginas.length + 1, total));
     if (ed.numeros) E.paginas.push(criarNumeros(ed, ed.numeros, E.paginas.length + 1, total));
@@ -840,6 +931,7 @@
     });
 
     var p = E.paginas[i];
+    Contador.pagina(E.edicao, p);
     if (p.tipo === 'materia') {
       reiniciarFotos(p);
       contarIndicador(p);
@@ -856,6 +948,7 @@
     if (E.atual < E.paginas.length - 1) ir(E.atual + 1);
     else {
       E.fim = true;
+      Contador.evento('Fim da edição', E.edicao, '', '');
       E.decorrido = paginaAtual().duracao;
       atualizarControles();
       anunciar('Fim da edição.');
@@ -1038,6 +1131,7 @@
     var p = paginaAtual();
     if (!p || p.tipo !== 'materia' || !p.m.texto) return;
     var m = p.m, c = p.leitura;
+    Contador.evento('Matéria inteira', E.edicao, m.slug, m.titulo);
     c.innerHTML = '';
 
     var voltar = el('button', { class: 'leitura__voltar', type: 'button', html: seta('esq') + ' Voltar ao resumo' });
