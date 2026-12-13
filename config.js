@@ -21,6 +21,10 @@ var CARUSO_CONFIG = {
   // Tempo (em segundos) de cada foto antes de passar para a próxima, dentro da mesma matéria
   tempoFoto: 6,
 
+  // Contador de visualizações (planilha Google; veja "Contador de visualizações" no README)
+  contador: "https://script.google.com/macros/s/AKfycbzqI95a1edzPgpZa8DzGXbNM9-pWo52YJlm2o4bExqt3gPkCbdQneZgN2bm0nLzKsxq_w/exec",  // "" desliga
+  contadorSites: ["github.io"], // só conta visitas feitas nestes endereços (não conta testes no computador)
+
   // Contatos (aparecem na lista de edições; deixe "" para esconder)
   email: "",          // ex.: "comunicacao@seudominio.com.br"
   site: "",           // ex.: "https://www.seudominio.com.br"
