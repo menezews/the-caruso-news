@@ -179,7 +179,10 @@
         video: m.video || '',
         quadro: m.quadro || '',
         abertura: !!m.aberturaQuadro,
-        tempo: Number(m.tempo) || 0
+        tempo: Number(m.tempo) || 0,
+        tempoFoto: Number(m.tempoFoto) || 0,
+        corte: m.transicaoFotos === 'corte',
+        confete: !!m.confete
       };
     });
     return {
@@ -717,7 +720,8 @@
 
   function criarMateria(ed, m, i, total) {
     var n = i + 2; // número da página (a capa é a 1)
-    var p = { tipo: 'materia', m: m, indice: i, duracao: duracaoMateria(m), titulo: m.titulo, fotoAtual: 0, slides: [] };
+    var p = { tipo: 'materia', m: m, indice: i, duracao: duracaoMateria(m), titulo: m.titulo, fotoAtual: 0, slides: [],
+              tempoFoto: m.tempoFoto ? m.tempoFoto * 1000 : TEMPO_FOTO };
 
     // Foto(s)
     var palco = el('div', { class: 'foto__palco' });
@@ -740,12 +744,20 @@
       p.slides.push(fig);
       palco.appendChild(fig);
     });
+    // Corte seco: a foto troca exatamente quando o movimento dela termina,
+    // para o movimento de uma emendar no da próxima (o relógio fica só de reserva)
+    if (m.corte) palco.addEventListener('animationend', function (e) {
+      if (e.animationName !== 'zoom-vai-volta' || p !== paginaAtual()) return;
+      if (e.target.closest('.foto__slide') !== p.slides[p.fotoAtual]) return;
+      E.decorridoFoto = 0;
+      trocarFoto(p, p.fotoAtual + 1);
+    });
     p.credito = el('span', { class: 'foto__credito-texto' });
     p.legenda = el('p', { class: 'foto__legenda' });
     var credito = el('p', { class: 'foto__credito anim-fade', style: atraso(900) }, [p.credito]);
     var foto = el('div', {
-      class: 'materia__foto' + (m.fotos.length ? '' : ' materia__foto--vazia'),
-      style: '--foto-dur:' + (TEMPO_FOTO + 1600) + 'ms',
+      class: 'materia__foto' + (m.fotos.length ? '' : ' materia__foto--vazia') + (m.corte ? ' materia__foto--corte' : ''),
+      style: '--foto-dur:' + (m.corte ? p.tempoFoto : p.tempoFoto + 1600) + 'ms',
       role: m.fotos.length ? 'img' : null,
       'aria-label': m.fotos.length ? (m.fotos[0].legenda || 'Fotos da matéria') : null
     }, [
@@ -811,7 +823,136 @@
       foto,
       el('div', { class: 'materia__conteudo' }, [resumo, p.leitura, paginador(n, total)])
     ]);
+    if (m.confete) p.confete = criarConfete(p);
     return p;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Confete: poucos papeizinhos caindo devagar do topo da página, só na */
+  /* faixa da linha do cabeçalho. Podem passar pelo cabeçalho, mas somem */
+  /* com fade antes de chegar à margem em volta do título e do subtítulo.*/
+  /* ------------------------------------------------------------------ */
+
+  function criarConfete(p) {
+    var tela = el('canvas', { class: 'confete', 'aria-hidden': 'true' });
+    p.el.appendChild(tela);
+    var ctx = tela.getContext('2d');
+    var cabeca = p.el.querySelector('.materia__resumo .cabeca');
+    var textos = [].slice.call(p.el.querySelectorAll('.foto__numero, .foto__credito-texto, .materia__resumo .quadro-marca, .materia__resumo .materia__titulo, .materia__resumo .materia__linha-apoio'));
+    var CORES = ['#ff5fa2', '#ffb627', '#2ec4b6', '#ff7a45', '#1f6fe0', '#a78bfa'];
+    var pecas = [], quadro = 0, antes = null, W = 0, H = 0, dpr = 1;
+
+    function medir() {
+      var r = p.el.getBoundingClientRect();
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (Math.round(r.width * dpr) !== tela.width || Math.round(r.height * dpr) !== tela.height) {
+        tela.width = Math.round(r.width * dpr); tela.height = Math.round(r.height * dpr);
+      }
+      W = r.width; H = r.height;
+      return r;
+    }
+
+    // Faixa do confete (largura da linha do cabeçalho) e as linhas de texto que ele não pode tocar,
+    // cada uma já com a margem em volta
+    function mapa(rp) {
+      if (!cabeca) return null;
+      var c = cabeca.getBoundingClientRect();
+      var m = Math.max(12, Math.min(24, H * 0.026));
+      var rets = [], fundo = -Infinity;
+      textos.forEach(function (t) {
+        var faixa = document.createRange();
+        faixa.selectNodeContents(t);
+        [].forEach.call(faixa.getClientRects(), function (r) {
+          if (!r.width || !r.height) return;
+          rets.push({ l: r.left - rp.left - m, t: r.top - rp.top - m, r: r.right - rp.left + m, b: r.bottom - rp.top + m });
+          fundo = Math.max(fundo, r.bottom - rp.top + m);
+        });
+      });
+      if (!rets.length) return null;
+      return { l: c.left - rp.left, r: c.right - rp.left, rets: rets, fundo: fundo };
+    }
+
+    function distancia(z, x, y) {
+      var d = Infinity;
+      for (var k = 0; k < z.rets.length; k++) {
+        var r = z.rets[k];
+        var dx = Math.max(r.l - x, 0, x - r.r), dy = Math.max(r.t - y, 0, y - r.b);
+        d = Math.min(d, Math.sqrt(dx * dx + dy * dy));
+      }
+      return d;
+    }
+
+    function nova(z, espera) {
+      var u = Math.max(0.75, Math.min(1.3, H / 850));
+      var larg = (5.5 + Math.random() * 3) * u, alt = (10 + Math.random() * 5) * u;
+      var folga = alt / 2 + 2;
+      return {
+        x: z.l + folga + Math.random() * Math.max(0, z.r - z.l - 2 * folga), y: -14 * u,
+        vy: H * (0.032 + Math.random() * 0.026),           // devagar: 3 a 6% da altura por segundo
+        bal: (6 + Math.random() * 10) * u, w: 0.7 + Math.random() * 0.9, fase: Math.random() * 6.28,
+        giro: Math.random() * 6.28, vg: (Math.random() - 0.5) * 2.2,
+        vira: Math.random() * 6.28, vv: 1.6 + Math.random() * 2.2,
+        larg: larg, alt: alt, folga: folga,
+        redondo: Math.random() < 0.28,
+        cor: CORES[(Math.random() * CORES.length) | 0],
+        espera: espera, t: 0
+      };
+    }
+
+    function quantas(z) { return Math.max(6, Math.min(12, Math.round((z.r - z.l) / 55))); }
+
+    function passo(agora) {
+      quadro = 0;
+      if (p !== paginaAtual() || !p.el.classList.contains('is-ativa') || E.lendo) { parar(); return; }
+      var dt = antes == null ? 0 : Math.min(0.05, (agora - antes) / 1000);
+      antes = agora;
+      if (jornal.classList.contains('fotos-pausadas')) dt = 0;  // pausa junto com o jornal
+      var rp = medir(), z = mapa(rp);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      if (!z) { quadro = requestAnimationFrame(passo); return; }
+      while (pecas.length < quantas(z)) pecas.push(nova(z, Math.random() * 1.6));
+      var esmaece = Math.max(26, Math.min(48, H * 0.05));
+      for (var k = 0; k < pecas.length; k++) {
+        var c = pecas[k];
+        if (c.espera > 0) { c.espera -= dt; continue; }
+        c.t += dt;
+        c.y += c.vy * dt;
+        c.giro += c.vg * dt;
+        c.vira += c.vv * dt;
+        // balança, mas sem sair da faixa do cabeçalho
+        var x = Math.min(z.r - c.folga, Math.max(z.l + c.folga, c.x + Math.sin(c.fase + c.t * c.w) * c.bal));
+        var d = distancia(z, x, c.y) - c.folga;            // folga = meio confete: a borda do papel também não encosta
+        var a = Math.min(1, d / esmaece, (z.fundo - c.y) / esmaece);   // quem passa ao lado some antes do fim do subtítulo
+        a = Math.min(a, Math.max(0, (c.y + 14) / 24));                // entra suave pelo topo
+        if (d <= 0 || (a <= 0.01 && c.y > 0)) { pecas[k] = nova(z, 0.2 + Math.random() * 1.4); continue; }
+        ctx.save();
+        ctx.globalAlpha = a * 0.92;
+        ctx.translate(x, c.y);
+        ctx.rotate(c.giro);
+        ctx.fillStyle = c.cor;
+        var vira = Math.max(0.18, Math.abs(Math.cos(c.vira)));
+        if (c.redondo) { ctx.beginPath(); ctx.ellipse(0, 0, c.larg * 0.62, c.larg * 0.62 * vira, 0, 0, 6.2832); ctx.fill(); }
+        else ctx.fillRect(-c.larg / 2, -c.alt * vira / 2, c.larg, c.alt * vira);
+        ctx.restore();
+      }
+      quadro = requestAnimationFrame(passo);
+    }
+
+    function parar() {
+      if (quadro) cancelAnimationFrame(quadro);
+      quadro = 0; antes = null; pecas = [];
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, tela.width, tela.height);
+    }
+
+    return {
+      iniciar: function () {
+        parar();
+        if (reduzido.matches) return;
+        quadro = requestAnimationFrame(passo);
+      }
+    };
   }
 
   function atualizarCredito(p, k, imediato) {
@@ -935,6 +1076,7 @@
     if (p.tipo === 'materia') {
       reiniciarFotos(p);
       contarIndicador(p);
+      if (p.confete) p.confete.iniciar();
     }
     if (p.contar) p.contar();
     carregarFotos(p);
@@ -964,8 +1106,10 @@
   function reiniciarFotos(p) {
     if (!p.slides.length) return;
     p.fotoAtual = 0;
+    p.passo = 0;
     p.slides.forEach(function (s) { s.classList.remove('is-ativa'); });
     void p.slides[0].offsetWidth;
+    sentidoDoGiro(p, p.slides[0]);
     p.slides[0].classList.add('is-ativa');
     atualizarCredito(p, 0, true);
   }
@@ -976,8 +1120,15 @@
     k = ((k % n) + n) % n;
     p.slides[p.fotoAtual].classList.remove('is-ativa');
     p.fotoAtual = k;
+    p.passo = (p.passo || 0) + 1;
+    sentidoDoGiro(p, p.slides[k]);
     p.slides[k].classList.add('is-ativa');
     atualizarCredito(p, k);
+  }
+
+  // Matérias com corte seco: o giro troca de sentido a cada foto que entra
+  function sentidoDoGiro(p, slide) {
+    if (p.m && p.m.corte) slide.style.setProperty('--giro', (p.passo || 0) % 2 ? '-1' : '1');
   }
 
   // Número em destaque "conta" até o valor final (ex.: 0 → 42%)
@@ -1046,6 +1197,7 @@
     if (typeof galeria.showModal === 'function') galeria.showModal(); else galeria.setAttribute('open', '');
     mostrarNaGaleria(i || 0, true);
     $('galeria-fechar').focus({ preventScroll: true });
+    Lupa.avisar();
   }
 
   function mostrarNaGaleria(k, imediato) {
@@ -1054,6 +1206,7 @@
     G.i = k;
     var f = fotos[k];
     var img = $('galeria-img');
+    Lupa.esconder();
     var trocar = function () {
       img.src = f.src;
       img.alt = f.legenda || ('Foto ' + (k + 1) + ' da matéria');
@@ -1084,13 +1237,216 @@
     palco.addEventListener('touchstart', function (e) { t = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }, { passive: true });
     palco.addEventListener('touchend', function (e) {
       if (!t) return;
+      if (Lupa.usadaNoToque()) { t = null; return; }
       var dx = e.changedTouches[0].clientX - t.x, dy = e.changedTouches[0].clientY - t.y;
       if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) mostrarNaGaleria(G.i + (dx < 0 ? 1 : -1));
       t = null;
     }, { passive: true });
   })();
+  /* ------------------------------------------------------------------ */
+  /* Lupa: círculo que amplia a foto da galeria, com leve distorção      */
+  /* Computador: clique na foto liga/desliga (a rodinha muda o zoom).   */
+  /* Celular: toque e segure a foto e arraste o dedo.                    */
+  /* ------------------------------------------------------------------ */
+
+  var Lupa = (function () {
+    var img = $('galeria-img');
+    var lente = el('div', { class: 'lupa__lente' });
+    var tela = el('canvas');
+    lente.appendChild(tela);
+    var caixa = el('div', { class: 'lupa', 'aria-hidden': 'true' }, [lente]);
+    galeria.appendChild(caixa);
+    var ctx = tela.getContext('2d');
+    var aux = document.createElement('canvas');
+    var actx = aux.getContext('2d', { willReadFrequently: true });
+    var mouse = window.matchMedia('(hover: hover) and (pointer: fine)');
+
+    var DISTORCAO = 0.15;            // 0 = lente plana; maior = mais "bolha" no centro
+    var ZOOM_MIN = 1.5, ZOOM_MAX = 4.5;
+    var S = { d: 0, px: 0, ap: 0, mapa: null, saida: null, saida32: null, zoom: 2.2,
+              visivel: false, ligada: false, tipo: '', alvo: null, quadro: 0, toque: null, usada: false, plana: false };
+
+    // Mapa da distorção: calculado uma vez para cada tamanho de lente.
+    function preparar() {
+      var d = Math.round(caixa.offsetWidth) || 200;
+      var px = Math.round(d * Math.min(window.devicePixelRatio || 1, 2));
+      if (px === S.px) return;
+      var A = 1 / (1 - DISTORCAO), ap = Math.ceil(px * A);
+      S.d = d; S.px = px; S.ap = ap;
+      tela.width = tela.height = px;
+      aux.width = aux.height = ap;
+      S.saida = ctx.createImageData(px, px);
+      S.saida32 = new Uint32Array(S.saida.data.buffer);
+      var mapa = new Int32Array(px * px), c = (px - 1) / 2, R = px / 2, ca = (ap - 1) / 2;
+      for (var y = 0; y < px; y++) {
+        for (var x = 0; x < px; x++) {
+          var dx = x - c, dy = y - c, r = Math.sqrt(dx * dx + dy * dy) / R;
+          if (r > 1) { mapa[y * px + x] = -1; continue; }
+          var g = (1 - DISTORCAO + DISTORCAO * r * r) * A;
+          var sx = Math.min(ap - 1, Math.max(0, Math.round(ca + dx * g)));
+          var sy = Math.min(ap - 1, Math.max(0, Math.round(ca + dy * g)));
+          mapa[y * px + x] = sy * ap + sx;
+        }
+      }
+      S.mapa = mapa;
+    }
+
+    // Área em que a foto aparece de fato (a imagem usa object-fit: contain).
+    function areaDaFoto() {
+      var W = img.naturalWidth, H = img.naturalHeight;
+      if (!W || !H || !img.complete || img.classList.contains('is-saindo')) return null;
+      var b = img.getBoundingClientRect(), e = Math.min(b.width / W, b.height / H);
+      var w = W * e, h = H * e;
+      return { x: b.left + (b.width - w) / 2, y: b.top + (b.height - h) / 2, w: w, h: h, W: W, H: H };
+    }
+
+    function desenhar() {
+      S.quadro = 0;
+      var a = S.alvo && areaDaFoto();
+      if (!a) { esconder(); return; }
+      var t = S.alvo, escala = a.W / a.w;
+      var lado = S.d / S.zoom * escala;                 // trecho da foto (px originais) dentro da lente
+      var cx = (t.x - a.x) * escala, cy = (t.y - a.y) * escala;
+      var destino = S.plana ? tela : aux, dctx = S.plana ? ctx : actx, n = S.plana ? S.px : S.ap;
+      dctx.fillStyle = '#030d1e';
+      dctx.fillRect(0, 0, n, n);
+      // recorta o trecho aos limites da foto (alguns navegadores não aceitam recorte fora da imagem)
+      var sx = cx - lado / 2, sy = cy - lado / 2, k = n / lado;
+      var x0 = Math.max(0, sx), y0 = Math.max(0, sy), x1 = Math.min(a.W, sx + lado), y1 = Math.min(a.H, sy + lado);
+      if (x1 > x0 && y1 > y0) {
+        dctx.imageSmoothingEnabled = true;
+        dctx.imageSmoothingQuality = 'high';
+        dctx.drawImage(img, x0, y0, x1 - x0, y1 - y0, (x0 - sx) * k, (y0 - sy) * k, (x1 - x0) * k, (y1 - y0) * k);
+      }
+      if (S.plana) return;
+      try {
+        var fonte = new Uint32Array(actx.getImageData(0, 0, S.ap, S.ap).data.buffer);
+        var mapa = S.mapa, out = S.saida32;
+        for (var i = 0, m = mapa.length; i < m; i++) { var j = mapa[i]; out[i] = j < 0 ? 0 : fonte[j]; }
+        ctx.putImageData(S.saida, 0, 0);
+      } catch (erro) {
+        S.plana = true;                                  // sem acesso aos pixels: lente sem distorção
+        desenhar();
+      }
+    }
+
+    function pedirDesenho() { if (!S.quadro) S.quadro = requestAnimationFrame(desenhar); }
+
+    // (x, y): ponto da foto a ampliar. No toque, a lente fica acima do dedo.
+    function mover(x, y, toque) {
+      var a = areaDaFoto();
+      if (!a) { esconder(); return; }
+      if (!toque && (x < a.x || x > a.x + a.w || y < a.y || y > a.y + a.h)) { esconder(); return; }
+      x = Math.min(a.x + a.w, Math.max(a.x, x));
+      y = Math.min(a.y + a.h, Math.max(a.y, y));
+      preparar();
+      var r = S.d / 2, lx = x, ly = y;
+      if (toque) {
+        ly = y - r - 34;
+        if (ly - r < 8) ly = y + r + 34;                 // sem espaço em cima: mostra embaixo
+        lx = Math.min(window.innerWidth - r - 6, Math.max(r + 6, x));
+      }
+      caixa.style.transform = 'translate3d(' + (lx - r) + 'px,' + (ly - r) + 'px,0)';
+      S.alvo = { x: x, y: y };
+      if (!S.visivel) { S.visivel = true; caixa.classList.add('is-visivel'); galeria.classList.add('galeria--lupa'); }
+      pedirDesenho();
+    }
+
+    function esconder() {
+      S.alvo = null;
+      if (!S.visivel) return;
+      S.visivel = false;
+      caixa.classList.remove('is-visivel');
+      galeria.classList.remove('galeria--lupa');
+    }
+
+    // Mouse: sobre a foto o cursor vira uma lupinha; um clique liga a lupa, outro clique desliga
+    function dentro(x, y) {
+      var a = areaDaFoto();
+      return !!a && x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h;
+    }
+    function cursor(x, y) { galeria.classList.toggle('galeria--zoom', !S.ligada && dentro(x, y)); }
+    img.addEventListener('pointermove', function (e) {
+      if (e.pointerType === 'touch') return;
+      cursor(e.clientX, e.clientY);
+      if (S.ligada) mover(e.clientX, e.clientY, false);
+    });
+    img.addEventListener('pointerleave', function (e) {
+      if (e.pointerType === 'touch') return;
+      galeria.classList.remove('galeria--zoom');
+      esconder();
+    });
+    img.addEventListener('pointerdown', function (e) { S.tipo = e.pointerType; });
+    img.addEventListener('click', function (e) {
+      if (S.tipo === 'touch' || !dentro(e.clientX, e.clientY)) return;
+      S.ligada = !S.ligada;
+      if (S.ligada) mover(e.clientX, e.clientY, false);
+      else esconder();
+      cursor(e.clientX, e.clientY);
+    });
+    img.addEventListener('wheel', function (e) {
+      if (!S.visivel || S.toque) return;
+      e.preventDefault();
+      S.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, S.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
+      pedirDesenho();
+    }, { passive: false });
+
+    // Toque: segurar ~0,3 s ativa a lente; arrastar antes disso continua trocando de foto
+    img.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'touch') return;
+      cancelarToque();
+      S.usada = false;
+      var t = S.toque = { id: e.pointerId, x: e.clientX, y: e.clientY, ativa: false };
+      t.timer = setTimeout(function () {
+        t.ativa = true; S.usada = true;
+        if (navigator.vibrate) { try { navigator.vibrate(8); } catch (erro) {} }
+        mover(t.x, t.y, true);
+      }, 300);
+    });
+    img.addEventListener('pointermove', function (e) {
+      var t = S.toque;
+      if (!t || e.pointerId !== t.id) return;
+      if (!t.ativa) {
+        if (Math.abs(e.clientX - t.x) > 10 || Math.abs(e.clientY - t.y) > 10) cancelarToque();
+        return;
+      }
+      t.x = e.clientX; t.y = e.clientY;
+      mover(t.x, t.y, true);
+    });
+    function cancelarToque() {
+      if (S.toque) clearTimeout(S.toque.timer);
+      if (S.toque && S.toque.ativa) esconder();
+      S.toque = null;
+    }
+    img.addEventListener('pointerup', cancelarToque);
+    img.addEventListener('pointercancel', cancelarToque);
+    img.addEventListener('contextmenu', function (e) { if (S.toque || S.usada) e.preventDefault(); });
+
+    window.addEventListener('resize', function () { S.px = 0; esconder(); });
+
+    // Aviso discreto na primeira vez que a galeria abre
+    var aviso = el('p', { class: 'galeria__aviso', 'aria-hidden': 'true' });
+    galeria.querySelector('.galeria__palco').appendChild(aviso);
+    var avisou = false;
+    function avisar() {
+      if (avisou) return;
+      avisou = true;
+      aviso.innerHTML = '<span class="galeria__aviso-lente"></span>' +
+        (mouse.matches ? 'Clique na foto para usar a lupa' : 'Toque e segure a foto para usar a lupa');
+      aviso.classList.add('is-visivel');
+      setTimeout(function () { aviso.classList.remove('is-visivel'); }, 3600);
+    }
+
+    return {
+      esconder: function () { cancelarToque(); S.ligada = false; galeria.classList.remove('galeria--zoom'); esconder(); },
+      avisar: avisar,
+      usadaNoToque: function () { var u = S.usada; S.usada = false; return u; }
+    };
+  })();
+
   galeria.addEventListener('close', function () {
     E.galeria = false;
+    Lupa.esconder();
     ultimoT = null;
     // a foto da matéria passa a ser a última vista na galeria
     var p = G.p;
@@ -1213,7 +1569,7 @@
       p = paginaAtual();
       if (fotosRodando() && p.slides && p.slides.length > 1) {
         E.decorridoFoto += dt;
-        if (E.decorridoFoto >= TEMPO_FOTO) { E.decorridoFoto = 0; trocarFoto(p, p.fotoAtual + 1); }
+        if (E.decorridoFoto >= p.tempoFoto + (p.m.corte && !reduzido.matches ? 600 : 0)) { E.decorridoFoto = 0; trocarFoto(p, p.fotoAtual + 1); }
       }
       desenharProgresso();
     }
