@@ -14,6 +14,7 @@ Jornal mensal interno da CARUSO em formato de páginas, como um PDF interativo: 
 - **Clique na tela:** clicar na metade direita da página avança; na metade esquerda, volta (fora de botões e links). No computador, uma seta discreta mostra para onde o clique leva.
 - O **autor e o cargo** aparecem discretamente na página de resumo, abaixo da linha de apoio.
 - **Fotos ampliadas:** com a matéria inteira aberta, um botão pequeno no canto da foto abre a foto atual em tela cheia, com a biblioteca de todas as fotos da matéria embaixo (dá para trocar pelas miniaturas, pelas setas ou arrastando no celular).
+- **Lupa nas fotos ampliadas:** no computador, o cursor vira uma lupinha quando passa sobre a foto; um clique liga a lupa (um círculo com contorno branco e leve distorção de lente), que acompanha o mouse, e outro clique desliga. Com a lupa ligada, a rodinha do mouse aumenta ou diminui o zoom. Trocar de foto ou fechar a galeria desliga a lupa. No celular, toque e segure a foto por um instante e arraste o dedo; a lupa aparece logo acima do dedo. Um aviso discreto explica isso na primeira vez que a galeria abre. Funciona sozinha em todas as matérias e edições, sem configurar nada.
 - **Ler matéria inteira** abre o texto completo. A foto fica parada, só o texto rola, e a apresentação espera a pessoa terminar de ler.
 - **Várias fotos por matéria**, trocando sozinhas com fade.
 - **Edições:** o botão no canto direito da barra lista todas as edições publicadas.
@@ -31,8 +32,11 @@ caruso-news/
 ├── config.js             ← textos da capa, tempos e contatos
 ├── edicoes/
 │   ├── edicoes.js        ← LISTA de edições (a mais recente primeiro)
+│   ├── 2026-12-1/
+│   │   ├── edicao.js     ← matérias da edição 26 (início de dezembro)
+│   │   └── fotos/
 │   └── 2026-11/
-│       ├── edicao.js     ← matérias da edição de novembro
+│       ├── edicao.js     ← matérias da edição 25 (novembro)
 │       └── fotos/
 └── assets/               ← visual: estilos, script, fontes e logos
 ```
@@ -54,16 +58,18 @@ Para atualizar, suba os arquivos novos ou alterados do mesmo jeito. O GitHub pod
 
 ## Publicar uma nova edição
 
-1. **Copie** a pasta de uma edição existente (ex.: `edicoes/2026-11`) e renomeie para o mês novo, no formato `AAAA-MM` (ex.: `edicoes/2026-12`).
+A partir de dezembro de 2026 são duas edições por mês. A pasta de cada edição tem o formato `AAAA-MM-N`, com `N` = 1 para a edição do início do mês e 2 para a do fim do mês (ex.: `edicoes/2026-12-1` e `edicoes/2026-12-2`).
+
+1. **Copie** a pasta de uma edição existente e renomeie para a edição nova (ex.: `edicoes/2026-12-2`).
 2. Troque as fotos da pasta `fotos/`.
-3. Abra o `edicao.js` da pasta nova, troque o `id` para o nome da pasta (ex.: `id: "2026-12"`) e edite as matérias.
+3. Abra o `edicao.js` da pasta nova, troque o `id` para o nome da pasta (ex.: `id: "2026-12-2"`) e edite as matérias.
 4. Abra `edicoes/edicoes.js` e adicione uma linha **no topo** da lista:
    ```js
-   { id: "2026-12", numero: 3, nome: "Dezembro de 2026" },
+   { id: "2026-12-2", numero: 27, nome: "Fim de dezembro de 2026" },
    ```
 5. Suba a pasta nova e o `edicoes.js` para o GitHub.
 
-A edição do topo da lista é a que abre primeiro. O mês que aparece no cabeçalho das páginas ("NOV 2026") sai automaticamente do nome da pasta.
+A edição do topo da lista é a que abre primeiro. O mês que aparece no cabeçalho das páginas ("DEZ 2026") sai automaticamente do nome da pasta. As páginas extras (aniversariantes, nossos números, despedidas, vendas e dicas) só aparecem na edição que tiver esses blocos no `edicao.js`.
 
 ---
 
@@ -109,7 +115,8 @@ Segundo parágrafo. Deixe uma linha em branco entre parágrafos.
 - Manchete de até ~70 caracteres; linha de apoio de uma ou duas linhas. Manchetes mais longas ficam com letra menor, e páginas com muito conteúdo são compactadas automaticamente para caber na tela.
 - Até **3 tópicos**, curtos (uma linha cada).
 - `indicador`: número curto (`"42%"`, `"1.200"`, `"24h"`). Ele "conta" do zero até o valor quando a página aparece.
-- Sem `texto`, o botão "Ler matéria inteira" não aparece.
+- Sem `texto`, o botão "Ler matéria inteira" não aparece. Assim dá para fazer páginas só de chamada, como um aviso (ex.: férias coletivas).
+- `confete: true` faz cair alguns confetes devagar do topo da página, só na faixa da linha do cabeçalho. Eles podem passar pelo cabeçalho, mas somem com fade antes de chegar perto do título e do subtítulo, sem encostar em nenhuma letra (bom para avisos festivos, como as férias coletivas). Para quem configurou o aparelho para reduzir animações, o confete não aparece.
 - Com `video`, aparece o botão "Assistir vídeo" ao lado do "Ler matéria inteira" e no fim da matéria inteira. O link abre em outra aba (Instagram, YouTube ou qualquer endereço).
 
 ### Quadros (seções fixas, como o Café Social)
@@ -229,12 +236,14 @@ Um bloco `dicas` cria a página "Nem tudo é trabalho...", com as capas lado a l
 ### Fotos
 
 - Quantas quiser por matéria; elas trocam sozinhas com fade e um leve zoom.
+- Ritmo diferente numa matéria só: `tempoFoto: 2` (segundos de cada foto naquela matéria) e `transicaoFotos: "corte"` (troca seca entre as fotos, sem fade, com um zoom mais rápido). Os dois ficam no bloco da matéria, fora da lista `fotos` (ex.: a chamada das férias coletivas da edição 26).
 - `ajuste: "inteira"` mostra a foto inteira, sem corte, sobre um fundo desfocado da própria foto. Bom para fotos largas, como fotos de grupo.
 - `legenda` (opcional) aparece sobre a foto quando a matéria inteira está aberta. Prefira legendas curtas (uma ou duas linhas).
 - `descricao` (opcional) é um texto mais longo sobre a foto, mostrado só quando a pessoa amplia a foto. Bom para fichas de obras de arte.
 - `credito` (opcional) aparece sempre sobre a foto, no formato "Foto: …".
 - Autor, função e projeto aparecem na abertura da matéria inteira.
 - As fotos são cortadas para preencher o quadro (vertical no computador, horizontal no celular). Use `foco` para dizer o que não pode ser cortado: `"top"`, `"bottom"`, `"left"`, `"right"` ou porcentagens como `"50% 30%"`.
+- Enquadramento só no celular (o computador não muda): `focoCelular` (mesmo formato do `foco`), `ajusteCelular: "inteira"` (foto inteira sobre fundo desfocado) ou `mostrarCelular: "0% 50%"` (mostra só a faixa da foto entre essas alturas, de cima para baixo).
 - Tamanho recomendado: **1600 px no lado maior**, em JPG, até ~400 KB cada.
 - Use nomes de arquivo sem espaços e sem acentos. No GitHub, maiúsculas e minúsculas fazem diferença: `Foto.JPG` não é o mesmo que `foto.jpg`.
 
@@ -250,6 +259,48 @@ Um bloco `dicas` cria a página "Nem tudo é trabalho...", com as capas lado a l
 - `email`, `site`, `linkedin`, `instagram`: aparecem na lista de edições quando preenchidos.
 
 Com os valores padrão, uma página com manchete, apoio, 3 tópicos e indicador fica cerca de 20 segundos na tela.
+
+---
+
+## Contador de visualizações (planilha Google)
+
+O jornal pode registrar as visualizações numa planilha do Google que só você acessa. O envio vai para um script do Google (script.google.com), e não para um serviço de estatística, então os bloqueadores de anúncio normalmente não impedem a contagem.
+
+**O que fica registrado** (uma linha por acontecimento, na aba *Registros*):
+- *Abertura*: alguém abriu o jornal.
+- *Página*: uma página apareceu na tela (capa, cada matéria e as páginas extras). As páginas que passam sozinhas também contam, mas só enquanto a aba está visível.
+- *Matéria inteira*: alguém abriu "Ler matéria inteira".
+- *Vídeo*: clique em "Assistir vídeo".
+- *Dica cultural*: alguém abriu uma das dicas.
+- *Fim da edição*: a apresentação chegou ao fim.
+
+Cada acontecimento conta uma vez por visita (recarregar a página conta de novo). Junto vai o dispositivo (celular, tablet ou computador), a origem e um código aleatório guardado no navegador, que serve só para estimar quantas pessoas diferentes leram. Não vai nome, e-mail nem endereço IP.
+
+A aba *Resumo* é um painel com a identidade do jornal: cartões com os números principais (leitores, aberturas, páginas vistas, quem leu matéria inteira, quem chegou ao fim, vídeos e dicas), gráfico de leitores por dia, ranking das matérias com o alcance de cada uma, dispositivo e origem do link em gráficos, vídeos e dicas e um comparativo entre edições. No topo há uma lista para escolher a edição: o painel abre sempre na mais recente, e a edição escolhida à mão fica até sair uma edição nova.
+
+**Como instalar (uma vez só):**
+1. No Google Drive, crie uma planilha nova (ex.: "CARUSO News – Visualizações").
+2. Na planilha, abra **Extensões → Apps Script**. Apague o código que aparece, cole todo o conteúdo do arquivo `CARUSO-News-contador.gs` e clique em **Salvar**.
+3. Na barra de cima, escolha a função **configurar** e clique em **Executar**. O Google pede autorização: escolha sua conta. Se aparecer "O Google não verificou este app", clique em **Avançado → Acessar** (é o seu próprio script). A planilha ganha as abas *Resumo* e *Registros*.
+4. Clique em **Implantar → Nova implantação**, escolha o tipo **App da Web**, com *Executar como:* **Eu** e *Quem pode acessar:* **Qualquer pessoa**. Clique em **Implantar** e copie o **URL do app da Web** (termina em `/exec`).
+5. No `config.js`, cole o endereço no campo `contador`, entre aspas, e suba o `config.js` para o GitHub (o endereço atual já está no `config.js`):
+   ```js
+   contador: "https://script.google.com/macros/s/.../exec",
+   ```
+6. Para testar, abra o jornal pelo endereço do GitHub, passe algumas páginas e feche a aba. Em até um minuto aparecem linhas na aba *Registros*.
+
+**No dia a dia:**
+- O painel se atualiza sempre que você abre a planilha, quando troca a edição na lista do topo ou pelo menu **CARUSO News → Atualizar painel agora**.
+- Para não contar as suas próprias visitas, abra o jornal uma vez com `?naocontar` no fim do endereço (ex.: `https://usuario.github.io/caruso-news/?naocontar`). Isso vale para aquele navegador. Para voltar a contar, use `?contar`.
+- Para saber de onde as pessoas vieram, divulgue links diferentes em cada canal:
+  - no e-mail: `https://SEU-USUARIO.github.io/caruso-news/?origem=email`
+  - no WhatsApp: `https://SEU-USUARIO.github.io/caruso-news/?origem=whatsapp`
+
+  No painel, eles aparecem como "E-mail" e "WhatsApp". Quem chega sem essa marcação aparece como "Direto". Para um link direto a uma matéria, a marcação vem antes do `#` (ex.: `.../caruso-news/?origem=whatsapp#/2026-12/nome-da-materia`).
+- Só são contadas as visitas feitas nos endereços de `contadorSites` (padrão: `github.io`). Testes abrindo o `index.html` no computador não contam. Se o jornal ganhar um domínio próprio, acrescente-o à lista.
+- Se você trocar o código do script: cole o código novo, salve, execute **configurar** de novo e publique em **Implantar → Gerenciar implantações → editar (lápis) → Versão: Nova versão → Implantar**. O endereço continua o mesmo, e os registros já gravados não se perdem.
+- Contas Google de empresa podem não permitir a opção "Qualquer pessoa". Nesse caso, use uma conta Gmail pessoal ou peça liberação ao TI.
+- A contagem não é perfeita: firewalls de empresa ou bloqueadores muito agressivos ainda podem barrar o envio, e quem limpa os dados do navegador vira um "leitor novo".
 
 ---
 
