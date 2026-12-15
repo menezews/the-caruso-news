@@ -1037,11 +1037,38 @@
     if (capa) alinharMonte(capa);
     E.paginas.forEach(function (p) {
       if (p.tipo !== 'materia') return;
-      p.el.classList.remove('materia--compacta', 'materia--mini');
+      p.el.classList.remove('materia--compacta', 'materia--mini', 'foto-cel-ampla');
+      p.el.style.removeProperty('--foto-cel');
       if (excesso(p.resumo) > 2) p.el.classList.add('materia--compacta');
       if (excesso(p.resumo) > 2) p.el.classList.add('materia--mini');
+      ampliarFotoCelular(p);
     });
   }
+  // No celular, a foto fica no alto da página. Se o texto deixa espaço sobrando embaixo,
+  // a foto cresce para ocupar esse espaço (até 42% da página): mais foto, enquadramento melhor.
+  function ampliarFotoCelular(p) {
+    if (!telaRetrato.matches || p.el.classList.contains('materia--compacta') || !p.m.fotos.length) return;
+    var foto = p.el.querySelector('.materia__foto');
+    var H = p.el.clientHeight, atual = foto.offsetHeight;
+    if (!H || !atual) return;
+    var folga = sobraNoResumo(p.resumo) - Math.max(14, H * 0.025);   // deixa um respiro antes do botão
+    var alvo = Math.min(H * 0.42, atual + folga);
+    if (alvo - atual < 8) return;
+    p.el.style.setProperty('--foto-cel', Math.floor(alvo) + 'px');
+    p.el.classList.add('foto-cel-ampla');
+    var sobra = excesso(p.resumo);
+    if (sobra > 0) p.el.style.setProperty('--foto-cel', Math.floor(alvo - sobra - 1) + 'px');
+  }
+
+  // Espaço vazio no resumo (a base com o botão fica presa embaixo por margin-top: auto)
+  function sobraNoResumo(r) {
+    var filhos = Array.prototype.filter.call(r.children, function (c) { return c.offsetParent !== null; });
+    var k = filhos.findIndex(function (c) { return c.classList.contains('materia__base'); });
+    if (k < 1) return -excesso(r);
+    var ant = filhos[k - 1];
+    return filhos[k].offsetTop - (ant.offsetTop + ant.offsetHeight + parseFloat(getComputedStyle(ant).marginBottom)) - Math.max(0, excesso(r));
+  }
+
   var timerAjuste;
   window.addEventListener('resize', function () { clearTimeout(timerAjuste); timerAjuste = setTimeout(ajustarPaginas, 200); });
 
