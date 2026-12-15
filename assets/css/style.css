@@ -341,7 +341,7 @@ svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1
 
 .materia__base {
   margin-top: auto; padding-top: 3.6cqh;
-  display: flex; flex-wrap: wrap-reverse; align-items: flex-start; justify-content: space-between;
+  display: flex; flex-wrap: wrap-reverse; align-items: center; justify-content: space-between;
   gap: 2.4cqh 4cqh;
 }
 .ler-mais {
@@ -601,8 +601,10 @@ svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1
   .topicos li { gap: 5cqw; }
   .topicos__n { width: 3cqw; font-size: clamp(9px, 1.8cqw, 12px); }
   .topicos__t { font-size: clamp(12.5px, 2.5cqw, 16px); }
-  .materia__base { padding-top: 6cqw; gap: 5cqw; }
-  .ler-mais { font-size: clamp(10px, 2cqw, 13px); gap: 2.2cqw; padding: 11px 18px 11px 20px; }
+  /* Botão "Ler matéria inteira" e o dado principal lado a lado, numa linha só */
+  .materia__base { padding-top: 6cqw; flex-wrap: nowrap; align-items: center; gap: 4cqw; }
+  .materia__acoes { flex: 0 0 auto; }
+  .ler-mais { font-size: clamp(10px, 2cqw, 13px); letter-spacing: .1em; gap: 1.8cqw; padding: 11px 15px 11px 17px; }
   .materia__autor { margin: -3cqw 0 5cqw; font-size: clamp(10.5px, 2.25cqw, 13px); }
   .materia--compacta .materia__autor { margin: -1.6cqw 0 3.4cqw; }
   .ler-mais svg { font-size: clamp(15px, 3.4cqw, 20px); }
@@ -614,11 +616,13 @@ svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1
   .topicos__rotulo { margin-bottom: 3cqw; font-size: clamp(10.5px, 2.2cqw, 13px); }
   .materia--quadro .materia__foto::before { top: auto; left: 0; width: auto; height: 3px; }
   .materia__acoes { gap: 2.4cqw; }
-  .indicador { gap: 3cqw; }
+  .indicador { gap: 2.6cqw; min-width: 0; flex: 0 1 auto; }
   .indicador__barra { height: clamp(40px, 9.5cqw, 64px); }
-  .indicador__valor { font-size: clamp(28px, 8cqw, 52px); }
-  .indicador__texto { font-size: clamp(9.5px, 1.95cqw, 13px); }
-  .indicador__dado { gap: 2.6cqw; }
+  .indicador__valor { font-size: clamp(26px, 7.4cqw, 52px); }
+  .indicador__texto { font-size: clamp(9.5px, 1.95cqw, 13px); max-width: 11ch; }
+  .indicador__dado { gap: 2.2cqw; min-width: 0; }
+  /* Foto mais alta quando sobra espaço na página (altura calculada pelo app.js) */
+  .pagina--materia.foto-cel-ampla:not(.materia--lendo) { grid-template-rows: var(--foto-cel) minmax(0, 1fr); }
 
   /* Leitura */
   .leitura__barra { padding: 3.4cqw 9cqw 3.4cqw 8cqw; }
