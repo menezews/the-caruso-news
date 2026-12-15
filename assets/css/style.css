@@ -244,6 +244,39 @@ svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1
 .foto__slide--inteira img.foto__principal { position: relative; object-fit: contain; }
 .foto__slide--inteira.is-ativa img.foto__principal { animation-name: kenburns-leve; }
 @keyframes kenburns-leve { from { transform: scale(1); } to { transform: scale(1.04); } }
+/* Matérias com transicaoFotos: "corte": troca seca entre fotos e zoom mais rápido */
+.materia__foto--corte .foto__slide { transition: none; }
+.materia__foto--corte .foto__slide.is-ativa img { animation-name: zoom-vai-volta; animation-timing-function: linear; animation-delay: -16ms; }
+/* entra aproximando e, antes do corte, volta quase até o começo (vai e volta) */
+/* Zoom de vai e volta com leve giro (curvas de seno, desenhadas em 21 pontos).
+   O giro termina passando pelo zero em plena velocidade e a foto seguinte começa
+   girando para o lado oposto, então o movimento de uma emenda direto no da próxima.
+   O sentido (--giro) é trocado a cada foto pelo app.js. O zoom mínimo (1,05) garante
+   que os cantos da foto nunca apareçam, mesmo girada. */
+@keyframes zoom-vai-volta {
+  0% { transform: scale(1.0500) rotate(calc(var(--giro, 1) * 0.000deg)); }
+  5% { transform: scale(1.0529) rotate(calc(var(--giro, 1) * 0.344deg)); }
+  10% { transform: scale(1.0615) rotate(calc(var(--giro, 1) * 0.680deg)); }
+  15% { transform: scale(1.0747) rotate(calc(var(--giro, 1) * 0.999deg)); }
+  20% { transform: scale(1.0915) rotate(calc(var(--giro, 1) * 1.293deg)); }
+  25% { transform: scale(1.1100) rotate(calc(var(--giro, 1) * 1.556deg)); }
+  30% { transform: scale(1.1285) rotate(calc(var(--giro, 1) * 1.780deg)); }
+  35% { transform: scale(1.1453) rotate(calc(var(--giro, 1) * 1.960deg)); }
+  40% { transform: scale(1.1585) rotate(calc(var(--giro, 1) * 2.092deg)); }
+  45% { transform: scale(1.1671) rotate(calc(var(--giro, 1) * 2.173deg)); }
+  50% { transform: scale(1.1700) rotate(calc(var(--giro, 1) * 2.200deg)); }
+  55% { transform: scale(1.1671) rotate(calc(var(--giro, 1) * 2.173deg)); }
+  60% { transform: scale(1.1585) rotate(calc(var(--giro, 1) * 2.092deg)); }
+  65% { transform: scale(1.1453) rotate(calc(var(--giro, 1) * 1.960deg)); }
+  70% { transform: scale(1.1285) rotate(calc(var(--giro, 1) * 1.780deg)); }
+  75% { transform: scale(1.1100) rotate(calc(var(--giro, 1) * 1.556deg)); }
+  80% { transform: scale(1.0915) rotate(calc(var(--giro, 1) * 1.293deg)); }
+  85% { transform: scale(1.0747) rotate(calc(var(--giro, 1) * 0.999deg)); }
+  90% { transform: scale(1.0615) rotate(calc(var(--giro, 1) * 0.680deg)); }
+  95% { transform: scale(1.0529) rotate(calc(var(--giro, 1) * 0.344deg)); }
+  100% { transform: scale(1.0500) rotate(calc(var(--giro, 1) * 0.000deg)); }
+}
+}
 .materia__foto::after {
   content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none;
   background:
@@ -817,6 +850,55 @@ svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1
   .galeria__figura figcaption { padding: 0 18px; font-size: 13px; }
   .galeria__mini { width: 72px; height: 50px; }
 }
+
+/* Lupa da galeria */
+.galeria__figura img { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+.galeria--zoom .galeria__figura img { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cg fill='none' stroke-linecap='round'%3E%3Cg stroke='rgba(3,13,30,.55)' stroke-width='3.4'%3E%3Ccircle cx='13' cy='13' r='8.5'/%3E%3Cpath d='M19.3 19.3l6.2 6.2M13 9.4v7.2M9.4 13h7.2'/%3E%3C/g%3E%3Cg stroke='white' stroke-width='1.5'%3E%3Ccircle cx='13' cy='13' r='8.5'/%3E%3Cpath d='M19.3 19.3l6.2 6.2M13 9.4v7.2M9.4 13h7.2'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") 13 13, zoom-in; }
+.galeria--lupa .galeria__figura img { cursor: none; }
+.lupa {
+  position: fixed; left: 0; top: 0; z-index: 5;
+  width: 220px; height: 220px;
+  pointer-events: none; will-change: transform;
+}
+.lupa__lente {
+  position: relative; width: 100%; height: 100%;
+  border-radius: 50%; overflow: hidden; background: #030d1e;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .95), 0 18px 40px rgba(0, 0, 0, .5), 0 3px 8px rgba(0, 0, 0, .3);
+  opacity: 0; transform: scale(.82);
+  transition: opacity .18s ease, transform .26s cubic-bezier(.2, .9, .25, 1);
+}
+.lupa.is-visivel .lupa__lente { opacity: 1; transform: none; }
+.lupa canvas { display: block; width: 100%; height: 100%; }
+/* vidro: reflexo suave no alto e borda levemente escurecida, como uma lente de verdade */
+.lupa__lente::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background:
+    radial-gradient(ellipse 46% 34% at 34% 24%, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 70%),
+    radial-gradient(circle at 50% 50%, rgba(3, 13, 30, 0) 66%, rgba(3, 13, 30, .32) 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18), inset 0 -6px 16px rgba(0, 0, 0, .22);
+}
+@media (max-width: 760px), (hover: none) {
+  .lupa { width: 156px; height: 156px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lupa__lente { transition: opacity .12s linear; transform: none; }
+}
+.galeria__aviso {
+  position: absolute; left: 50%; top: 14px; z-index: 3; margin: 0;
+  display: flex; align-items: center; gap: 9px;
+  padding: 7px 15px 7px 9px; border-radius: 999px;
+  background: rgba(3, 13, 30, .72); border: 1px solid rgba(255, 255, 255, .22);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  font-size: 12.5px; line-height: 1.2; color: rgba(255, 255, 255, .9); white-space: nowrap;
+  pointer-events: none; opacity: 0; transform: translate(-50%, -6px);
+  transition: opacity .4s ease, transform .4s ease;
+}
+.galeria__aviso.is-visivel { opacity: 1; transform: translate(-50%, 0); }
+.galeria__aviso-lente { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid #fff; flex-shrink: 0; }
+@media (max-width: 760px) { .galeria__aviso { font-size: 12px; top: 10px; } }
+
+/* Confete (matérias com confete: true) */
+.confete { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 6; pointer-events: none; }
 
 /* Quadros: ajustes nas versões compactas */
 .materia--compacta .quadro-marca { margin-top: 3.6cqh; }
