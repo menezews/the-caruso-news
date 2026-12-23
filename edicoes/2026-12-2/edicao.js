@@ -292,7 +292,7 @@ No fim, virou uma das histórias que renderam boas gargalhadas.
 
 É fácil tratar dinâmicas simples como detalhe menor na correria de fim de ano. Na prática, momentos assim criam repertório compartilhado, quebram barreiras entre áreas e deixam a comunicação do dia a dia mais leve. Quando a equipe ri junto, a confiança cresce — e isso sustenta o clima organizacional muito mais do que qualquer discurso formal.
 
-Essa diversão só foi possível pelo esforço conjunto de diversas pessoas e setores. Parabéns e obrigada a todos que colaboraram, especialmente ao Diogo, que criou um sistema pro nosso sorteio.`,
+Essa diversão só foi possível pelo esforço conjunto de diversas pessoas e setores. Parabéns e obrigada a todos que colaboraram, especialmente ao Diogo, que ajudou a configurar certinho o sistema do nosso sorteio.`,
     botao: "Veja o que o pessoal achou!",
     tempoFoto: 4,              // segundos de cada foto
     fotos: [
