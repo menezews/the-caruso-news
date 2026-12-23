@@ -95,6 +95,8 @@ Dentro de `materias: [ ... ]`, cada matéria é um bloco entre chaves `{ }`, sep
   autor: "Claiton Machado",               // opcional
   funcao: "Resgatista de fauna",          // opcional
   projeto: "NEO PBA VDI 1B",              // opcional
+  // dois ou mais autores: use "autores" no lugar de autor/funcao
+  // autores: [{ nome: "Fulana", funcao: "Analista Ambiental" }, { nome: "Beltrana", funcao: "Supervisora Ambiental" }],
   video: "https://www.instagram.com/p/...", // opcional: mostra o botão "Assistir vídeo"
   tempo: 25,                              // opcional: segundos na tela
   texto: `
@@ -117,6 +119,7 @@ Segundo parágrafo. Deixe uma linha em branco entre parágrafos.
 - `indicador`: número curto (`"42%"`, `"1.200"`, `"24h"`). Ele "conta" do zero até o valor quando a página aparece.
 - Sem `texto`, o botão "Ler matéria inteira" não aparece. Assim dá para fazer páginas só de chamada, como um aviso (ex.: férias coletivas).
 - `confete: true` faz cair alguns confetes devagar do topo da página, só na faixa da linha do cabeçalho. Eles podem passar pelo cabeçalho, mas somem com fade antes de chegar perto do título e do subtítulo, sem encostar em nenhuma letra (bom para avisos festivos, como as férias coletivas). Para quem configurou o aparelho para reduzir animações, o confete não aparece.
+- `noFimDaEdicao: true` leva a matéria para o fim da edição, depois das páginas extras (vira a última página). Bom para avisos de encerramento, como as férias coletivas.
 - Com `video`, aparece o botão "Assistir vídeo" ao lado do "Ler matéria inteira" e no fim da matéria inteira. O link abre em outra aba (Instagram, YouTube ou qualquer endereço).
 
 ### Quadros (seções fixas, como o Café Social)
@@ -133,6 +136,34 @@ Matérias com o campo `quadro` ganham um visual próprio: painel de texto azul-e
 ```
 
 As matérias do quadro devem vir em sequência na lista, logo depois da página de abertura.
+
+### Depoimentos (ex.: amigo secreto)
+
+Um bloco `depoimentos` cria uma página no visual das matérias: fotos trocando sozinhas (com o botão de ampliar no canto, que abre a galeria) e o texto inteiro no próprio slide, sem "Ler matéria inteira". O botão "Veja o que o pessoal achou!" abre as frases do pessoal no lugar do texto, escritas letra a letra.
+
+```js
+  depoimentos: {
+    slug: "amigo-secreto",
+    depoisDaMateria: 3,                         // opcional: entra logo depois da 3ª matéria (sem isso, depois de todas)
+    titulo: "Teve amigo secreto na CARUSO!",
+    autor: "Nome Sobrenome", funcao: "Cargo",   // opcional: "Por ..." abaixo do título
+    natal: true,                                // opcional: enfeites de Natal pendurados no alto da foto
+    texto: `Primeiro parágrafo.
+
+Segundo parágrafo (linha em branco entre eles).`,
+    botao: "Veja o que o pessoal achou!",      // opcional
+    tempoFoto: 4,                               // opcional: segundos de cada foto
+    fotos: [ { arquivo: "fotos/amigo-1.jpg", ajuste: "inteira" }, "fotos/amigo-2.jpg" ],
+    itens: [
+      { texto: "Frase mais longa...", autor: "Nome" },   // a primeira ganha mais espaço
+      { texto: "Outra frase...", autor: "Nome" }
+    ]
+  }
+```
+
+- No computador o texto fica em duas colunas, com a letra do maior tamanho que cabe. No celular, se não couber, o texto rola.
+- As frases aparecem uma de cada vez, na ordem da lista, cada uma no seu lugar, e ficam todas na tela. Meio segundo depois de uma terminar, começa a próxima. Coloque a mais longa primeiro. Enquanto as frases estão abertas, a apresentação espera.
+- O link direto da página é `.../#/AAAA-MM/amigo-secreto` (o `slug`).
 
 ### Aniversariantes do mês
 
@@ -206,6 +237,8 @@ Um bloco `vendas` cria a página "Vendas do mês", com o mesmo fundo azul de "No
 
 O "× CARUSO" é colocado automaticamente. O link direto da página é `.../#/AAAA-MM/vendas-do-mes`.
 
+Com `juntoComDespedidas: true` no bloco `vendas`, despedidas e vendas dividem uma página só (link `.../#/AAAA-MM/despedidas-e-vendas`).
+
 ### Dicas culturais
 
 Um bloco `dicas` cria a página "Nem tudo é trabalho...", com as capas lado a lado. Clicar em uma indicação abre uma janela com a capa grande e o texto completo, e a apresentação espera a pessoa fechar.
@@ -225,7 +258,7 @@ Um bloco `dicas` cria a página "Nem tudo é trabalho...", com as capas lado a l
 
 - Até 3 indicações cabem bem. As capas mantêm o formato original (livro, disco ou cartaz).
 - O link direto da página é `.../#/AAAA-MM/dicas-culturais`.
-- A ordem das páginas extras no fim da edição é: aniversariantes, nossos números, despedidas, vendas do mês e dicas culturais.
+- A ordem das páginas extras no fim da edição é: depoimentos (ou logo depois da matéria indicada em `depoisDaMateria`), aniversariantes, nossos números, despedidas, vendas do mês e dicas culturais. Matérias com `noFimDaEdicao: true` vêm depois de todas elas.
 
 **Cuidados que evitam erro:**
 - Textos entre aspas `"..."` não podem conter aspas duplas. Use aspas curvas (“ ”) ou simples (').
@@ -238,6 +271,7 @@ Um bloco `dicas` cria a página "Nem tudo é trabalho...", com as capas lado a l
 - Quantas quiser por matéria; elas trocam sozinhas com fade e um leve zoom.
 - Ritmo diferente numa matéria só: `tempoFoto: 2` (segundos de cada foto naquela matéria) e `transicaoFotos: "corte"` (troca seca entre as fotos, sem fade, com um zoom mais rápido). Os dois ficam no bloco da matéria, fora da lista `fotos` (ex.: a chamada das férias coletivas da edição 26).
 - `ajuste: "inteira"` mostra a foto inteira, sem corte, sobre um fundo desfocado da própria foto. Bom para fotos largas, como fotos de grupo.
+- **Trechos de vídeo** entram na mesma lista: `{ video: "fotos/festa-video-1.mp4", tempo: 7 }`. Eles tocam sem som no lugar da foto, pelo tempo indicado (em segundos), e na foto ampliada aparecem com controles, para ligar o som. A capa do vídeo é a imagem de mesmo nome em `.jpg` (ex.: `festa-video-1.jpg`), que também aparece nas miniaturas com um sinal de play. Prefira trechos curtos (5 a 10 segundos), em MP4, com até ~1,5 MB cada. `foco` e `focoCelular` funcionam igual às fotos.
 - `legenda` (opcional) aparece sobre a foto quando a matéria inteira está aberta. Prefira legendas curtas (uma ou duas linhas).
 - `descricao` (opcional) é um texto mais longo sobre a foto, mostrado só quando a pessoa amplia a foto. Bom para fichas de obras de arte.
 - `credito` (opcional) aparece sempre sobre a foto, no formato "Foto: …".
