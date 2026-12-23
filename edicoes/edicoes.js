@@ -15,6 +15,7 @@
  *   nome   → como a edição aparece no site
  */
 var CARUSO_EDICOES = [
+  { id: "2026-12-2", numero: 27, nome: "Dezembro 2026 | 2ª edição" },
   { id: "2026-12-1", numero: 26, nome: "Dezembro 2026 | 1ª edição" },
   { id: "2026-11", numero: 25, nome: "Novembro de 2026" }
 ];
