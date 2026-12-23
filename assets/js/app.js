@@ -158,11 +158,7 @@
       var slug = m.slug || slugify(m.titulo || 'materia-' + (i + 1));
       while (usados[slug]) slug += '-' + (i + 1);
       usados[slug] = true;
-      var fotos = (m.fotos || []).map(function (f) {
-        if (typeof f === 'string') f = { arquivo: f };
-        return { src: caminho(d.id, f.arquivo || f.src || ''), credito: f.credito || '', legenda: f.legenda || '', descricao: f.descricao || '', foco: f.foco || 'center', inteira: f.ajuste === 'inteira',
-          focoCelular: f.focoCelular || '', inteiraCelular: f.ajusteCelular === 'inteira', faixaCelular: faixa(f.mostrarCelular) };
-      }).filter(function (f) { return f.src; });
+      var fotos = (m.fotos || []).map(function (f) { return normalizarFoto(d.id, f); }).filter(function (f) { return f.src; });
       var ind = m.indicador && m.indicador.valor != null && String(m.indicador.valor) !== ''
         ? { valor: String(m.indicador.valor), texto: m.indicador.texto || '' } : null;
       return {
@@ -172,8 +168,11 @@
         topicos: (m.topicos || []).filter(Boolean),
         indicador: ind,
         fotos: fotos,
-        autor: m.autor || '',
+        autor: m.autor || (m.autores || []).map(function (a) { return a && a.nome; }).filter(Boolean).join(' e '),
         funcao: m.funcao || '',
+        autores: Array.isArray(m.autores) && m.autores.length
+          ? m.autores.filter(function (a) { return a && a.nome; }).map(function (a) { return { nome: a.nome, funcao: a.funcao || '' }; })
+          : (m.autor ? [{ nome: m.autor, funcao: m.funcao || '' }] : []),
         projeto: m.projeto || '',
         texto: m.texto || '',
         video: m.video || '',
@@ -182,7 +181,8 @@
         tempo: Number(m.tempo) || 0,
         tempoFoto: Number(m.tempoFoto) || 0,
         corte: m.transicaoFotos === 'corte',
-        confete: !!m.confete
+        confete: !!m.confete,
+        noFim: !!m.noFimDaEdicao
       };
     });
     return {
@@ -195,8 +195,47 @@
       numeros: normalizarNumeros(d),
       dicas: normalizarDicas(d),
       despedidas: normalizarDespedidas(d),
-      vendas: normalizarVendas(d)
+      vendas: normalizarVendas(d),
+      depoimentos: normalizarDepoimentos(d)
     };
+  }
+
+  // Foto ou trecho de vídeo da lista "fotos". Vídeo: { video: "fotos/x.mp4" } usa como capa
+  // a imagem de mesmo nome em .jpg (ou a indicada em "capa"); "tempo" = segundos na tela.
+  function normalizarFoto(id, f) {
+    if (typeof f === 'string') f = /\.(mp4|webm|mov)$/i.test(f) ? { video: f } : { arquivo: f };
+    var video = f.video ? caminho(id, f.video) : '';
+    var capa = f.capa || f.arquivo || f.src || (f.video ? String(f.video).replace(/\.(mp4|webm|mov)$/i, '.jpg') : '');
+    return { src: caminho(id, capa), video: video, tempo: Number(f.tempo) || 0,
+      credito: f.credito || '', legenda: f.legenda || '', descricao: f.descricao || '', foco: f.foco || 'center', inteira: f.ajuste === 'inteira',
+      focoCelular: f.focoCelular || '', inteiraCelular: f.ajusteCelular === 'inteira', faixaCelular: faixa(f.mostrarCelular) };
+  }
+
+  // Slide de foto (com fundo desfocado quando for "inteira") ou de vídeo, para o carrossel das páginas
+  function slideDeFoto(p, f, k, carregar) {
+    var estilo = '--foco:' + f.foco + (f.focoCelular ? ';--foco-cel:' + f.focoCelular : '');
+    var filhos;
+    if (f.video) {
+      var v = el('video', { class: 'foto__video', src: f.video, poster: f.src, muted: '', playsinline: '', loop: '', preload: 'none',
+                            disablepictureinpicture: '', 'aria-hidden': 'true', style: estilo });
+      v.muted = true;
+      v.addEventListener('loadedmetadata', function () { if (!f.tempo && v.duration) p.temposFoto[k] = Math.round(v.duration * 1000); });
+      p.videos[k] = v;
+      filhos = [v];
+    } else {
+      var img = el('img', { src: f.src, alt: '', decoding: 'async', draggable: 'false', loading: carregar, style: estilo });
+      filhos = [img];
+      if (f.inteira || f.inteiraCelular || f.faixaCelular) {
+        img.className = 'foto__principal';
+        filhos.unshift(el('img', { class: 'foto__fundo', src: f.src, alt: '', decoding: 'async', loading: carregar, 'aria-hidden': 'true' }));
+      }
+    }
+    p.temposFoto[k] = f.video ? (f.tempo ? f.tempo * 1000 : 6000) : (f.tempo ? f.tempo * 1000 : p.tempoFoto);
+    return el('figure', {
+      class: 'foto__slide' + (f.video ? ' foto__slide--video' : '') + (f.inteira ? ' foto__slide--inteira' : '') + (f.inteiraCelular ? ' foto__slide--inteira-cel' : '') +
+        (f.faixaCelular ? ' foto__slide--faixa-cel' : '') + (k === 0 ? ' is-ativa' : ''),
+      style: f.faixaCelular ? '--faixa-ini:' + f.faixaCelular.ini + ';--faixa-esc:' + f.faixaCelular.esc : null
+    }, filhos);
   }
 
   function caminho(id, c) {
@@ -406,19 +445,250 @@
     };
   }
 
+  function normalizarDepoimentos(d) {
+    var c = d.depoimentos;
+    if (!c || !((c.itens || []).length || c.texto)) return null;
+    var itens = (c.itens || []).filter(function (x) { return x && x.texto; }).map(function (x) {
+      return { texto: String(x.texto).trim(), autor: x.autor || '' };
+    });
+    return {
+      titulo: c.titulo || 'Depoimentos',
+      slug: c.slug || 'depoimentos',
+      texto: c.texto || '',
+      botao: c.botao || 'Veja o que o pessoal achou!',
+      tituloFrases: c.tituloFrases || 'O que o pessoal achou',
+      tempo: Number(c.tempo) || 0,
+      natal: !!c.natal,
+      depoisDaMateria: c.depoisDaMateria != null && c.depoisDaMateria !== '' ? Number(c.depoisDaMateria) : null,
+      autores: (c.autores || (c.autor ? [{ nome: c.autor, funcao: c.funcao || '' }] : []))
+        .filter(function (a) { return a && a.nome; }).map(function (a) { return { nome: a.nome, funcao: a.funcao || '' }; }),
+      fotos: (c.fotos || (c.foto ? [c.foto] : [])).map(function (f) { var x = normalizarFoto(d.id, f); x.legenda = ''; x.descricao = ''; return x; })
+        .filter(function (f) { return f.src; }),
+      tempoFoto: Number(c.tempoFoto) || 0,
+      itens: itens
+    };
+  }
+
   function normalizarVendas(d) {
     var v = d.vendas;
     if (!v || !(v.itens || []).length) return null;
     return {
       titulo: v.titulo || 'Vendas do mês',
       texto: v.texto || '',
-      itens: v.itens.map(function (x) { return { cliente: x.cliente || '', descricao: x.descricao || '' }; })
+      itens: v.itens.map(function (x) { return { cliente: x.cliente || '', descricao: x.descricao || '' }; }),
+      junto: !!v.juntoComDespedidas
     };
   }
 
-  function criarVendas(ed, v, n, total) {
-    var lista = el('ol', { class: 'vendas__lista' }, v.itens.map(function (x, k) {
-      return el('li', { class: 'venda anim', style: atraso(520 + k * 160) }, [
+  /* ------------------------------------------------------------------ */
+  /* Página de depoimentos (ex.: amigo secreto): fotos e texto inteiro    */
+  /* no slide; o botão abre as frases do pessoal, escritas letra a letra. */
+  /* ------------------------------------------------------------------ */
+
+  var MS_LETRA = 15;          // tempo entre uma letra e a próxima
+  var LETRA_FADE = 450;       // quanto cada letra leva para aparecer (igual ao CSS)
+
+  function criarDepoimentos(ed, c, n, total) {
+    var p = { tipo: 'depoimentos', slug: c.slug, titulo: c.titulo, fotoAtual: 0, slides: [],
+              m: { corte: false, fotos: c.fotos, titulo: c.titulo, slug: c.slug },
+              tempoFoto: c.tempoFoto ? c.tempoFoto * 1000 : TEMPO_FOTO, temposFoto: [], videos: [] };
+    var palavras = contarPalavras(c.titulo + ' ' + c.texto);
+    p.duracao = c.tempo ? c.tempo * 1000 : Math.max(TEMPO_MIN, Math.min(90000, 5000 + palavras / PPM * 60000));
+
+    // Fotos: mesma troca automática das matérias, com o botão de ampliar (galeria)
+    var palco = el('div', { class: 'foto__palco' });
+    c.fotos.forEach(function (f, k) {
+      var fig = slideDeFoto(p, f, k, 'lazy');
+      p.slides.push(fig);
+      palco.appendChild(fig);
+    });
+    p.credito = el('span'); p.legenda = el('p');
+    var foto = el('div', {
+      class: 'materia__foto depo__foto' + (c.fotos.length ? '' : ' materia__foto--vazia'),
+      style: '--foto-dur:' + (p.tempoFoto + 1600) + 'ms',
+      role: c.fotos.length ? 'img' : null, 'aria-label': c.fotos.length ? 'Fotos: ' + c.titulo : null
+    }, [palco, c.natal ? enfeitesNatal() : null, c.fotos.length ? botaoAmpliar() : null]);
+
+    // Texto inteiro no próprio slide
+    var relato = el('div', { class: 'depo__relato corpo anim', style: atraso(560), html: textoParaHtml(c.texto) });
+    var botao = null;
+    if (c.itens.length) {
+      botao = el('button', { class: 'ler-mais depo__botao anim', type: 'button', style: atraso(900), html: esc(c.botao) + ' ' + seta('dir') });
+      botao.addEventListener('click', function () { abrirFrases(p, c); });
+      p.lerMais = botao;
+    }
+    p.resumo = el('div', { class: 'materia__resumo depo__resumo' }, [
+      el('header', { class: 'cabeca anim-fade', style: atraso(80) }, [
+        el('img', { class: 'cabeca__logo', src: 'assets/img/logo-caruso-horizontal.png', alt: 'CARUSO', width: 854, height: 120 }),
+        el('p', { class: 'cabeca__jornal', text: 'The CARUSO News · ' + sigla(ed) })
+      ]),
+      el('h2', { class: 'materia__titulo depo__titulo anim', style: atraso(380), text: c.titulo }),
+      c.autores.length ? el('p', { class: 'materia__autor anim', style: atraso(480) }, ['Por '].concat(assinatura(c))) : null,
+      relato,
+      botao ? el('div', { class: 'materia__base' }, [el('div', { class: 'materia__acoes' }, [botao])]) : null
+    ]);
+    p.leitura = el('div', { class: 'leitura depo__painel', hidden: true, tabindex: '-1', role: 'region', 'aria-label': c.tituloFrases });
+
+    p.el = el('section', {
+      class: 'pagina pagina--materia pagina--depo',
+      'aria-roledescription': 'página',
+      'aria-label': 'Página ' + n + ' de ' + total + ': ' + c.titulo
+    }, [foto, el('div', { class: 'materia__conteudo' }, [p.resumo, p.leitura, paginador(n, total)])]);
+
+    // Letra do maior tamanho em que o texto inteiro cabe; se nem no mínimo couber, o texto rola
+    function ajustarTexto() {
+      if (!relato.clientHeight) return;
+      relato.classList.remove('depo__relato--rola');
+      relato.style.removeProperty('--t');
+      var sobra = function () { return relato.scrollHeight > relato.clientHeight + 1 || relato.scrollWidth > relato.clientWidth + 1; };
+      var t = parseFloat(getComputedStyle(relato).fontSize), min = 12;
+      for (var i = 0; i < 30 && sobra() && t > min; i++) {
+        t = Math.max(min, t * 0.96);
+        relato.style.setProperty('--t', t.toFixed(1) + 'px');
+      }
+      // se nem assim couber, volta à letra confortável e o texto rola numa coluna só
+      if (sobra()) { relato.style.removeProperty('--t'); relato.classList.add('depo__relato--rola'); }
+    }
+    p.ajustar = ajustarTexto;
+    p.contar = function () { ajustarTexto(); relato.scrollTop = 0; reiniciarFotos(p); };
+    return p;
+  }
+
+  // Enfeites de Natal pendurados no alto da foto, balançando de leve
+  function enfeitesNatal() {
+    var cores = {
+      vermelho: ['#F0675F', '#C42F2B', '#7E1414'],
+      dourado: ['#FBE3A1', '#D9A93E', '#8C6517'],
+      azul: ['#8CC7FF', '#2F80E0', '#123F86']
+    };
+    function bola(id, cor, faixa) {
+      var c = cores[cor];
+      return '<svg viewBox="0 0 40 54" aria-hidden="true"><defs>' +
+        '<radialGradient id="' + id + '" cx="35%" cy="32%" r="75%"><stop offset="0" stop-color="' + c[0] + '"/><stop offset=".55" stop-color="' + c[1] + '"/><stop offset="1" stop-color="' + c[2] + '"/></radialGradient>' +
+        '<linearGradient id="' + id + 'g" x1="0" x2="1"><stop offset="0" stop-color="#8C6517"/><stop offset=".45" stop-color="#F6DC93"/><stop offset="1" stop-color="#8C6517"/></linearGradient></defs>' +
+        '<circle cx="20" cy="4.2" r="3" fill="none" stroke="#E9C977" stroke-width="1.3"/>' +
+        '<rect x="14.5" y="7" width="11" height="7" rx="1.6" fill="url(#' + id + 'g)"/>' +
+        '<circle cx="20" cy="34" r="18.5" fill="url(#' + id + ')"/>' +
+        (faixa ? '<path d="M2.2 31.5c5.6 3.4 11.6 5 17.8 5s12.2-1.6 17.8-5" fill="none" stroke="#FFF3D1" stroke-opacity=".75" stroke-width="1.6"/>' +
+                 '<path d="M3.6 39.5c5.1 2.7 10.6 4 16.4 4s11.3-1.3 16.4-4" fill="none" stroke="#FFF3D1" stroke-opacity=".45" stroke-width="1"/>' : '') +
+        '<ellipse cx="13" cy="25.5" rx="4.6" ry="3" transform="rotate(-32 13 25.5)" fill="#fff" fill-opacity=".55"/></svg>';
+    }
+    var lista = [
+      { cor: 'dourado', fio: 'curto', faixa: false },
+      { cor: 'vermelho', fio: 'longo', faixa: true },
+      { cor: 'azul', fio: 'medio', faixa: true }
+    ];
+    var uid = 'natal' + Math.random().toString(36).slice(2, 7);
+    return el('div', { class: 'natal', 'aria-hidden': 'true' }, lista.map(function (e, k) {
+      return el('div', { class: 'natal__enfeite natal__enfeite--' + e.fio }, [
+        el('div', { class: 'natal__balanco', html: '<i class="natal__fio"></i>' + bola(uid + k, e.cor, e.faixa) })
+      ]);
+    }));
+  }
+
+  // Uma frase montada letra por letra (cada letra num <span>, as palavras não quebram no meio)
+  function montarFrase(x, k) {
+    var letras = [];
+    var texto = el('blockquote', { class: 'frase__texto', 'aria-hidden': 'true' });
+    var ultima = null;
+    x.texto.split(/(\s+)/).forEach(function (parte) {
+      if (!parte) return;
+      if (/^\s+$/.test(parte)) { texto.appendChild(document.createTextNode(' ')); return; }
+      var pal = el('span', { class: 'frase__pal' });
+      Array.from(parte).forEach(function (ch) { var l = el('span', { class: 'frase__l', text: ch }); pal.appendChild(l); letras.push(l); });
+      texto.appendChild(pal);
+      ultima = pal;
+    });
+    // fecha aspas grudado na última palavra (não pula sozinho para a linha de baixo)
+    if (ultima) ultima.appendChild(el('span', { class: 'frase__fecha', text: '\u201D' }));
+    var fig = el('figure', { class: 'frase' + (k === 0 ? ' frase--destaque' : '') + (x.texto.length < 110 ? ' frase--curta' : '') }, [
+      el('span', { class: 'frase__aspas', 'aria-hidden': 'true', text: '\u201C' }),
+      texto,
+      el('span', { class: 'visualmente-oculto', text: x.texto }),
+      x.autor ? el('figcaption', { class: 'frase__autor' }, [el('i', { 'aria-hidden': 'true' }), el('span', { text: x.autor })]) : null
+    ]);
+    return { el: fig, letras: letras, mostradas: 0 };
+  }
+
+  // Botão "Veja o que o pessoal achou!": as frases aparecem uma de cada vez, letra a letra,
+  // cada uma no seu lugar, e ficam todas na tela
+  function abrirFrases(p, c) {
+    if (E.lendo || p !== paginaAtual()) return;
+    var painel = p.leitura;
+    painel.innerHTML = '';
+    var voltar = el('button', { class: 'leitura__voltar', type: 'button', html: seta('esq') + ' Voltar ao texto' });
+    voltar.addEventListener('click', function () { fecharLeitura(); });
+
+    var frases = c.itens.map(montarFrase);
+    var area = el('div', { class: 'frases' }, [
+      el('h3', { class: 'frases__titulo', text: c.tituloFrases }),
+      el('div', { class: 'frases__lista' }, frases.map(function (f) { return f.el; }))
+    ]);
+    painel.appendChild(el('div', { class: 'leitura__barra' }, [voltar]));
+    painel.appendChild(area);
+
+    // letra do maior tamanho em que todas as frases cabem juntas; se nem no mínimo couber, a lista rola
+    function ajustarFrases() {
+      if (!area.isConnected || !area.clientHeight) return;
+      area.classList.remove('frases--rola');
+      area.style.removeProperty('--t');
+      var t = parseFloat(getComputedStyle(area).fontSize), min = 11.5;
+      for (var i = 0; i < 30 && area.scrollHeight > area.clientHeight + 1 && t > min; i++) {
+        t = Math.max(min, t * 0.96);
+        area.style.setProperty('--t', t.toFixed(1) + 'px');
+      }
+      if (area.scrollHeight > area.clientHeight + 1) { area.style.removeProperty('--t'); area.classList.add('frases--rola'); }
+    }
+    p.ajustarFrases = ajustarFrases;
+
+    // Linha do tempo: escreve uma frase; meio segundo depois de ela aparecer inteira, começa a próxima
+    var S = { k: -1, f: null, fase: 'espera', t: 0, ate: 600, antes: null, quadro: 0 };
+    function comecar(k) {
+      var f = frases[k];
+      f.el.classList.add('is-ativa');
+      if (reduzido.matches) { f.letras.forEach(function (l) { l.classList.add('is-on'); }); f.mostradas = f.letras.length; }
+      if (area.classList.contains('frases--rola')) {        // telas pequenas: a lista rola até a frase que está entrando
+        var ra = area.getBoundingClientRect(), rf = f.el.getBoundingClientRect();
+        if (rf.bottom > ra.bottom) area.scrollBy({ top: rf.bottom - ra.bottom + 16, behavior: 'smooth' });
+        else if (rf.top < ra.top) area.scrollBy({ top: rf.top - ra.top - 16, behavior: 'smooth' });
+      }
+      S.k = k; S.f = f; S.fase = 'escreve'; S.t = 0;
+      S.ate = reduzido.matches ? 1200 : (f.letras.length - 1) * MS_LETRA + LETRA_FADE;
+    }
+    function passo(agora) {
+      S.quadro = 0;
+      if (!E.lendo || p !== paginaAtual() || !area.isConnected) return;
+      var dt = S.antes == null ? 0 : Math.min(100, agora - S.antes);
+      S.antes = agora;
+      if (fotosRodando()) S.t += dt;
+      if (S.fase === 'escreve') {
+        var f = S.f, alvo = Math.min(f.letras.length, Math.floor(S.t / MS_LETRA) + 1);
+        while (f.mostradas < alvo) f.letras[f.mostradas++].classList.add('is-on');
+        if (S.t >= S.ate) { f.el.classList.add('is-completa'); S.fase = 'espera'; S.t = 0; S.ate = 500; }
+      } else if (S.fase === 'espera' && S.t >= S.ate) {
+        if (S.k + 1 < frases.length) comecar(S.k + 1); else S.fase = 'fim';
+      }
+      if (S.fase !== 'fim') S.quadro = requestAnimationFrame(passo);
+    }
+    p.aoFechar = function () { if (S.quadro) cancelAnimationFrame(S.quadro); S.quadro = 0; p.ajustarFrases = null; };
+
+    E.lendo = true;
+    painel.hidden = false;
+    painel.scrollTop = 0;
+    void painel.offsetWidth;
+    ajustarFrases();
+    painel.classList.add('is-aberta');
+    p.el.classList.add('materia--lendo');
+    p.resumo.setAttribute('inert', '');
+    voltar.focus({ preventScroll: true });
+    atualizarControles();
+    atualizarHash();
+    S.quadro = requestAnimationFrame(passo);
+  }
+
+  function listaVendas(v, espera) {
+    return el('ol', { class: 'vendas__lista' }, v.itens.map(function (x, k) {
+      return el('li', { class: 'venda anim', style: atraso(espera + k * 160) }, [
         el('p', { class: 'venda__cliente' }, [
           el('span', { text: x.cliente }),
           el('span', { class: 'venda__x', 'aria-label': 'e', text: '×' }),
@@ -427,6 +697,55 @@
         el('p', { class: 'venda__descricao', text: x.descricao })
       ]);
     }));
+  }
+
+  function listaDespedidas(a, espera) {
+    return el('ul', { class: 'aniv__lista desp__lista' }, a.pessoas.map(function (x, k) {
+      return el('li', { class: 'aniv__pessoa anim', style: atraso(espera + k * 90) }, [
+        el('div', { class: 'aniv__foto' + (x.foto ? '' : ' aniv__foto--vazia') }, [
+          x.foto ? el('img', { src: x.foto, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' })
+                 : el('span', { 'aria-hidden': 'true', text: iniciais(x.nome) })
+        ]),
+        el('p', { class: 'aniv__nome', text: x.nome })
+      ]);
+    }));
+  }
+
+  // Despedidas e vendas do mês na mesma página (vendas: { juntoComDespedidas: true })
+  function criarDespedidasEVendas(ed, a, v, n, total) {
+    var titulo = a.titulo + ' e ' + v.titulo.charAt(0).toLowerCase() + v.titulo.slice(1);
+    var sec = el('section', {
+      class: 'pagina pagina--numeros pagina--desp pagina--vendas pagina--dv',
+      'aria-roledescription': 'página',
+      'aria-label': 'Página ' + n + ' de ' + total + ': ' + titulo
+    }, [
+      el('div', { class: 'aniv__conteudo' }, [
+        el('header', { class: 'cabeca anim-fade', style: atraso(80) }, [
+          el('img', { class: 'cabeca__logo', src: 'assets/img/logo-caruso-horizontal-branco.png', alt: 'CARUSO', width: 854, height: 120 }),
+          el('p', { class: 'cabeca__jornal', text: 'The CARUSO News · ' + sigla(ed) })
+        ]),
+        el('div', { class: 'dv__corpo' }, [
+          el('div', { class: 'dv__bloco dv__bloco--desp' }, [
+            el('h2', { class: 'aniv__titulo anim', style: atraso(260), text: a.titulo }),
+            a.texto ? el('p', { class: 'aniv__texto anim', style: atraso(380), text: a.texto }) : null,
+            listaDespedidas(a, 520)
+          ]),
+          el('div', { class: 'dv__bloco dv__bloco--vendas' }, [
+            el('h2', { class: 'aniv__titulo anim', style: atraso(700), text: v.titulo }),
+            v.texto ? el('p', { class: 'aniv__texto anim', style: atraso(800), text: v.texto }) : null,
+            listaVendas(v, 900)
+          ])
+        ])
+      ]),
+      paginador(n, total)
+    ]);
+    var palavras = contarPalavras(v.itens.map(function (x) { return x.cliente + ' ' + x.descricao; }).join(' '));
+    return { tipo: 'despedidas-vendas', slug: 'despedidas-e-vendas', el: sec,
+             duracao: Math.max(TEMPO_MIN, Math.min(TEMPO_MAX, 7000 + a.pessoas.length * 1200 + palavras / PPM * 60000)), titulo: titulo };
+  }
+
+  function criarVendas(ed, v, n, total) {
+    var lista = listaVendas(v, 520);
     var sec = el('section', {
       class: 'pagina pagina--numeros pagina--vendas',
       'aria-roledescription': 'página',
@@ -452,15 +771,7 @@
   }
 
   function criarDespedidas(ed, a, n, total) {
-    var lista = el('ul', { class: 'aniv__lista desp__lista' }, a.pessoas.map(function (x, k) {
-      return el('li', { class: 'aniv__pessoa anim', style: atraso(520 + k * 90) }, [
-        el('div', { class: 'aniv__foto' + (x.foto ? '' : ' aniv__foto--vazia') }, [
-          x.foto ? el('img', { src: x.foto, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' })
-                 : el('span', { 'aria-hidden': 'true', text: iniciais(x.nome) })
-        ]),
-        el('p', { class: 'aniv__nome', text: x.nome })
-      ]);
-    }));
+    var lista = listaDespedidas(a, 520);
     var sec = el('section', {
       class: 'pagina pagina--numeros pagina--desp',
       'aria-roledescription': 'página',
@@ -490,7 +801,7 @@
   }
 
   function criarAniversariantes(ed, a, n, total) {
-    var lista = el('ul', { class: 'aniv__lista', style: '--qtd:' + a.pessoas.length }, a.pessoas.map(function (x, k) {
+    var lista = el('ul', { class: 'aniv__lista' + (a.pessoas.length > 6 ? ' aniv__lista--muitos' : ''), style: '--qtd:' + a.pessoas.length }, a.pessoas.map(function (x, k) {
       return el('li', { class: 'aniv__pessoa anim', style: atraso(520 + k * 110) }, [
         el('div', { class: 'aniv__foto' + (x.foto ? '' : ' aniv__foto--vazia') }, [
           x.foto ? el('img', { src: x.foto, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' })
@@ -718,29 +1029,15 @@
     return fim > ini ? { ini: ini, esc: 1 / (fim - ini) } : null;
   }
 
-  function criarMateria(ed, m, i, total) {
-    var n = i + 2; // número da página (a capa é a 1)
+  function criarMateria(ed, m, i, total, n) {
+    n = n || i + 2; // número da página (a capa é a 1)
     var p = { tipo: 'materia', m: m, indice: i, duracao: duracaoMateria(m), titulo: m.titulo, fotoAtual: 0, slides: [],
-              tempoFoto: m.tempoFoto ? m.tempoFoto * 1000 : TEMPO_FOTO };
+              tempoFoto: m.tempoFoto ? m.tempoFoto * 1000 : TEMPO_FOTO, temposFoto: [], videos: [] };
 
-    // Foto(s)
+    // Foto(s) e trechos de vídeo
     var palco = el('div', { class: 'foto__palco' });
     m.fotos.forEach(function (f, k) {
-      var img = el('img', {
-        src: f.src, alt: '', decoding: 'async', draggable: 'false',
-        loading: k === 0 && n <= 3 ? 'eager' : 'lazy',
-        style: '--foco:' + f.foco + (f.focoCelular ? ';--foco-cel:' + f.focoCelular : '')
-      });
-      var filhos = [img];
-      if (f.inteira || f.inteiraCelular || f.faixaCelular) {
-        img.className = 'foto__principal';
-        filhos.unshift(el('img', { class: 'foto__fundo', src: f.src, alt: '', decoding: 'async', loading: img.getAttribute('loading'), 'aria-hidden': 'true' }));
-      }
-      var fig = el('figure', {
-        class: 'foto__slide' + (f.inteira ? ' foto__slide--inteira' : '') + (f.inteiraCelular ? ' foto__slide--inteira-cel' : '') +
-          (f.faixaCelular ? ' foto__slide--faixa-cel' : '') + (k === 0 ? ' is-ativa' : ''),
-        style: f.faixaCelular ? '--faixa-ini:' + f.faixaCelular.ini + ';--faixa-esc:' + f.faixaCelular.esc : null
-      }, filhos);
+      var fig = slideDeFoto(p, f, k, k === 0 && n <= 3 ? 'eager' : 'lazy');
       p.slides.push(fig);
       palco.appendChild(fig);
     });
@@ -805,9 +1102,7 @@
       m.quadro ? marcaQuadro(m.quadro, 'anim' + (m.abertura ? ' quadro-marca--grande' : ''), atraso(260)) : null,
       el('h2', { class: 'materia__titulo anim' + (m.titulo.length > 75 ? ' materia__titulo--longo' : ''), style: atraso(380), id: 'titulo-' + m.slug, text: m.titulo }),
       m.resumo ? el('p', { class: 'materia__linha-apoio anim', style: atraso(540), text: m.resumo }) : null,
-      m.autor ? el('p', { class: 'materia__autor anim', style: atraso(620) }, [
-        'Por ', el('strong', { text: m.autor }), m.funcao ? el('span', { text: ', ' + m.funcao }) : null
-      ]) : null,
+      m.autores.length ? el('p', { class: 'materia__autor anim', style: atraso(620) }, ['Por '].concat(assinatura(m))) : null,
       topicos && m.abertura ? el('p', { class: 'topicos__rotulo anim', style: atraso(660), text: 'Nesta edição da coluna' }) : null,
       topicos,
       (acoes || indicador) ? el('div', { class: 'materia__base' }, [acoes, indicador]) : null
@@ -825,6 +1120,17 @@
     ]);
     if (m.confete) p.confete = criarConfete(p);
     return p;
+  }
+
+  // "Fulana, Função, e Beltrana, Função": um ou mais autores, nomes em negrito
+  function assinatura(m) {
+    var partes = [], n = m.autores.length;
+    m.autores.forEach(function (a, i) {
+      if (i > 0) partes.push(i === n - 1 ? (m.autores[i - 1].funcao ? ', e ' : ' e ') : ', ');
+      partes.push(el('strong', { text: a.nome }));
+      if (a.funcao) partes.push(el('span', { text: ', ' + a.funcao }));
+    });
+    return partes;
   }
 
   /* ------------------------------------------------------------------ */
@@ -971,15 +1277,31 @@
     sairLeituraSilenciosa();
     paginasEl.innerHTML = '';
     progressoEl.innerHTML = '';
-    var total = ed.materias.length + 1 + (ed.aniversariantes ? 1 : 0) + (ed.numeros ? 1 : 0) + (ed.dicas ? 1 : 0) + (ed.despedidas ? 1 : 0) + (ed.vendas ? 1 : 0);
+    var juntas = !!(ed.despedidas && ed.vendas && ed.vendas.junto);
+    var total = ed.materias.length + 1 + (ed.depoimentos ? 1 : 0) + (ed.aniversariantes ? 1 : 0) + (ed.numeros ? 1 : 0) + (ed.dicas ? 1 : 0) + (ed.despedidas ? 1 : 0) + (ed.vendas && !juntas ? 1 : 0);
     E.edicao = ed;
     Contador.abertura(ed);
-    E.paginas = [criarCapa(ed, total)].concat(ed.materias.map(function (m, i) { return criarMateria(ed, m, i, total); }));
+    // depoimentos: logo depois da matéria indicada em depoisDaMateria (padrão: depois de todas)
+    // matérias com noFimDaEdicao: true vão para depois das páginas extras (última página da edição)
+    var principais = ed.materias.filter(function (m) { return !m.noFim; });
+    var finais = ed.materias.filter(function (m) { return m.noFim; });
+    var nMat = principais.length;
+    var posDepo = !ed.depoimentos ? -1 : ed.depoimentos.depoisDaMateria == null || isNaN(ed.depoimentos.depoisDaMateria)
+      ? nMat : Math.max(0, Math.min(nMat, ed.depoimentos.depoisDaMateria));
+    E.paginas = [criarCapa(ed, total)];
+    for (var i = 0; i <= nMat; i++) {
+      if (i === posDepo) E.paginas.push(criarDepoimentos(ed, ed.depoimentos, E.paginas.length + 1, total));
+      if (i < nMat) E.paginas.push(criarMateria(ed, principais[i], i, total, E.paginas.length + 1));
+    }
     if (ed.aniversariantes) E.paginas.push(criarAniversariantes(ed, ed.aniversariantes, E.paginas.length + 1, total));
     if (ed.numeros) E.paginas.push(criarNumeros(ed, ed.numeros, E.paginas.length + 1, total));
-    if (ed.despedidas) E.paginas.push(criarDespedidas(ed, ed.despedidas, E.paginas.length + 1, total));
-    if (ed.vendas) E.paginas.push(criarVendas(ed, ed.vendas, E.paginas.length + 1, total));
+    if (juntas) E.paginas.push(criarDespedidasEVendas(ed, ed.despedidas, ed.vendas, E.paginas.length + 1, total));
+    else {
+      if (ed.despedidas) E.paginas.push(criarDespedidas(ed, ed.despedidas, E.paginas.length + 1, total));
+      if (ed.vendas) E.paginas.push(criarVendas(ed, ed.vendas, E.paginas.length + 1, total));
+    }
     if (ed.dicas) E.paginas.push(criarDicas(ed, ed.dicas, E.paginas.length + 1, total));
+    finais.forEach(function (m, k) { E.paginas.push(criarMateria(ed, m, nMat + k, total, E.paginas.length + 1)); });
     E.paginas.forEach(function (p, k) {
       p.el.setAttribute('inert', '');
       p.el.setAttribute('aria-hidden', 'true');
@@ -1036,6 +1358,8 @@
     var capa = E.paginas[0] && E.paginas[0].tipo === 'capa' ? E.paginas[0].el : null;
     if (capa) alinharMonte(capa);
     E.paginas.forEach(function (p) {
+      if (p.ajustar) p.ajustar();
+      if (p.ajustarFrases) p.ajustarFrases();
       if (p.tipo !== 'materia') return;
       p.el.classList.remove('materia--compacta', 'materia--mini', 'foto-cel-ampla');
       p.el.style.removeProperty('--foto-cel');
@@ -1047,7 +1371,7 @@
   // No celular, a foto fica no alto da página. Se o texto deixa espaço sobrando embaixo,
   // a foto cresce para ocupar esse espaço (até 42% da página): mais foto, enquadramento melhor.
   function ampliarFotoCelular(p) {
-    if (!telaRetrato.matches || p.el.classList.contains('materia--compacta') || !p.m.fotos.length) return;
+    if (!telaRetrato.matches || !p.m.fotos.length) return;
     var foto = p.el.querySelector('.materia__foto');
     var H = p.el.clientHeight, atual = foto.offsetHeight;
     if (!H || !atual) return;
@@ -1099,6 +1423,7 @@
     });
 
     var p = E.paginas[i];
+    E.paginas.forEach(function (q) { if (q !== p) pararVideos(q); });
     Contador.pagina(E.edicao, p);
     if (p.tipo === 'materia') {
       reiniciarFotos(p);
@@ -1128,6 +1453,7 @@
     if (p && !p.slides) { p.el.querySelectorAll('img[loading="lazy"]').forEach(function (img) { img.loading = 'eager'; }); return; }
     if (!p) return;
     p.slides.forEach(function (s) { s.querySelectorAll('img').forEach(function (img) { if (img.loading === 'lazy') img.loading = 'eager'; }); });
+    if (p.videos) p.videos.forEach(function (v) { if (v && v.preload === 'none') v.preload = 'metadata'; });
   }
 
   function reiniciarFotos(p) {
@@ -1139,7 +1465,21 @@
     sentidoDoGiro(p, p.slides[0]);
     p.slides[0].classList.add('is-ativa');
     atualizarCredito(p, 0, true);
+    if (p.videos && p.videos[0]) recomecarVideo(p.videos[0]);
   }
+
+  // Trechos de vídeo no carrossel: tocam sem som só quando o slide está na tela e as fotos estão rodando
+  function recomecarVideo(v) { try { v.currentTime = 0; } catch (e) {} }
+  function sincronizarVideos(p) {
+    var ativo = p === paginaAtual() && fotosRodando();
+    p.videos.forEach(function (v, k) {
+      if (!v) return;
+      if (ativo && k === p.fotoAtual) {
+        if (v.paused) { if (v.preload === 'none') v.preload = 'auto'; var r = v.play(); if (r && r.catch) r.catch(function () {}); }
+      } else if (!v.paused) v.pause();
+    });
+  }
+  function pararVideos(p) { if (p && p.videos) p.videos.forEach(function (v) { if (v && !v.paused) v.pause(); }); }
 
   function trocarFoto(p, k) {
     var n = p.slides.length;
@@ -1151,6 +1491,7 @@
     sentidoDoGiro(p, p.slides[k]);
     p.slides[k].classList.add('is-ativa');
     atualizarCredito(p, k);
+    if (p.videos && p.videos[k]) recomecarVideo(p.videos[k]);
   }
 
   // Matérias com corte seco: o giro troca de sentido a cada foto que entra
@@ -1193,7 +1534,7 @@
       class: 'foto__ampliar', type: 'button', 'aria-label': 'Ver fotos ampliadas', title: 'Ver fotos ampliadas',
       html: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>'
     });
-    b.addEventListener('click', function () { var p = paginaAtual(); if (p && p.tipo === 'materia') abrirGaleria(p, p.fotoAtual); });
+    b.addEventListener('click', function () { var p = paginaAtual(); if (p && p.m && p.m.fotos && p.m.fotos.length) abrirGaleria(p, p.fotoAtual); });
     return b;
   }
 
@@ -1203,13 +1544,17 @@
 
   var galeria = $('galeria');
   var G = { p: null, i: 0, miniaturas: [] };
+  // trechos de vídeo aparecem na galeria com controles (dá para ligar o som)
+  var galeriaVideo = el('video', { class: 'galeria__video', playsinline: '', loop: '', controls: '', preload: 'none', hidden: true });
+  galeriaVideo.muted = true;
+  $('galeria-img').parentNode.insertBefore(galeriaVideo, $('galeria-img'));
 
   function abrirGaleria(p, i) {
     G.p = p;
     var lista = $('galeria-miniaturas');
     lista.innerHTML = '';
     G.miniaturas = p.m.fotos.map(function (f, k) {
-      var b = el('button', { class: 'galeria__mini', type: 'button', 'aria-label': 'Foto ' + (k + 1) + ' de ' + p.m.fotos.length + (f.legenda ? ': ' + f.legenda : '') }, [
+      var b = el('button', { class: 'galeria__mini' + (f.video ? ' galeria__mini--video' : ''), type: 'button', 'aria-label': 'Foto ' + (k + 1) + ' de ' + p.m.fotos.length + (f.legenda ? ': ' + f.legenda : '') }, [
         el('img', { src: f.src, alt: '', loading: 'lazy', decoding: 'async' })
       ]);
       b.addEventListener('click', function () { mostrarNaGaleria(k); });
@@ -1235,6 +1580,17 @@
     var img = $('galeria-img');
     Lupa.esconder();
     var trocar = function () {
+      galeria.classList.toggle('galeria--video', !!f.video);
+      if (f.video) {
+        img.hidden = true;
+        galeriaVideo.hidden = false;
+        if (galeriaVideo.getAttribute('src') !== f.video) { galeriaVideo.poster = f.src; galeriaVideo.src = f.video; }
+        var r = galeriaVideo.play(); if (r && r.catch) r.catch(function () {});
+      } else {
+        galeriaVideo.pause();
+        galeriaVideo.hidden = true;
+        img.hidden = false;
+      }
       img.src = f.src;
       img.alt = f.legenda || ('Foto ' + (k + 1) + ' da matéria');
       $('galeria-legenda').textContent = f.descricao || f.legenda || '';
@@ -1473,6 +1829,7 @@
 
   galeria.addEventListener('close', function () {
     E.galeria = false;
+    galeriaVideo.pause();
     Lupa.esconder();
     ultimoT = null;
     // a foto da matéria passa a ser a última vista na galeria
@@ -1538,7 +1895,7 @@
       el('h2', { class: 'leitura__titulo', id: 'leitura-' + m.slug, text: m.titulo }),
       m.resumo ? el('p', { class: 'leitura__apoio', text: m.resumo }) : null,
       (m.autor || m.projeto) ? el('div', { class: 'leitura__autor' }, [
-        m.autor ? el('p', null, [el('strong', { text: m.autor }), m.funcao ? ', ' + m.funcao : '']) : null,
+        m.autores.length ? el('p', null, assinatura(m)) : null,
         m.projeto ? el('p', { text: 'Projeto ' + m.projeto }) : null
       ]) : null,
       el('div', { class: 'corpo', html: textoParaHtml(m.texto) }),
@@ -1562,6 +1919,7 @@
     var p = paginaAtual();
     if (!E.lendo || !p || !p.leitura) { E.lendo = false; return; }
     E.lendo = false;
+    if (p.aoFechar) { p.aoFechar(); p.aoFechar = null; }
     var c = p.leitura;
     c.classList.remove('is-aberta');
     p.el.classList.remove('materia--lendo');
@@ -1596,8 +1954,10 @@
       p = paginaAtual();
       if (fotosRodando() && p.slides && p.slides.length > 1) {
         E.decorridoFoto += dt;
-        if (E.decorridoFoto >= p.tempoFoto + (p.m.corte && !reduzido.matches ? 600 : 0)) { E.decorridoFoto = 0; trocarFoto(p, p.fotoAtual + 1); }
+        var lim = (p.temposFoto && p.temposFoto[p.fotoAtual]) || p.tempoFoto;
+        if (E.decorridoFoto >= lim + (p.m.corte && !reduzido.matches ? 600 : 0)) { E.decorridoFoto = 0; trocarFoto(p, p.fotoAtual + 1); }
       }
+      if (p.videos && p.videos.length) sincronizarVideos(p);
       desenharProgresso();
     }
     requestAnimationFrame(relogio);
